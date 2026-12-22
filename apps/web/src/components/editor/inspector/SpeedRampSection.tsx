@@ -34,6 +34,8 @@ interface ClipLike {
   id: string;
   startTime: number;
   duration: number;
+  inPoint: number;
+  outPoint: number;
 }
 
 interface SpeedRampSectionProps {
@@ -384,9 +386,11 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
   const [isExpanded, setIsExpanded] = useState(false);
   const [showCurve, setShowCurve] = useState(false);
 
+  // The speed engine clamps source time: it wants the source span, not the timeline length (span ÷ speed).
+  const sourceSpan = clip.outPoint - clip.inPoint;
   useEffect(() => {
-    speedEngine.initializeClip(clip.id, clip.duration);
-  }, [clip.id, clip.duration, speedEngine]);
+    speedEngine.initializeClip(clip.id, sourceSpan);
+  }, [clip.id, sourceSpan, speedEngine]);
 
   const speedData = useMemo(() => {
     return speedEngine.getClipSpeedData(clip.id);
@@ -400,7 +404,7 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
 
   const handleSpeedChange = useCallback(
     (speed: number) => {
-      speedEngine.setClipSpeed(clip.id, speed, clip.duration);
+      speedEngine.setClipSpeed(clip.id, speed, sourceSpan);
       {
         const rampData = speedEngine.getClipSpeedData(clip.id);
         void useProjectStore.getState().executeAction({
@@ -416,15 +420,15 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
         });
       }
     },
-    [clip.id, clip.duration, speedEngine],
+    [clip.id, sourceSpan, speedEngine],
   );
 
   const handleReverseToggle = useCallback(() => {
-    speedEngine.setReverse(clip.id, !isReverse, clip.duration);
+    speedEngine.setReverse(clip.id, !isReverse, sourceSpan);
     useProjectStore.setState((state) => ({
       project: { ...state.project, modifiedAt: Date.now() },
     }));
-  }, [clip.id, clip.duration, isReverse, speedEngine]);
+  }, [clip.id, sourceSpan, isReverse, speedEngine]);
 
   const handlePitchCorrectionToggle = useCallback(() => {
     speedEngine.setPitchCorrection(clip.id, !pitchCorrection);
@@ -573,14 +577,14 @@ export const SpeedRampSection: React.FC<SpeedRampSectionProps> = ({ clip }) => {
   );
 
   const handleReset = useCallback(() => {
-    speedEngine.setClipSpeed(clip.id, 1, clip.duration);
-    speedEngine.setReverse(clip.id, false, clip.duration);
+    speedEngine.setClipSpeed(clip.id, 1, sourceSpan);
+    speedEngine.setReverse(clip.id, false, sourceSpan);
     keyframes.forEach((kf) => speedEngine.removeSpeedKeyframe(clip.id, kf.id));
     freezeFrames.forEach((ff) => speedEngine.removeFreezeFrame(clip.id, ff.id));
     useProjectStore.setState((state) => ({
       project: { ...state.project, modifiedAt: Date.now() },
     }));
-  }, [clip.id, clip.duration, keyframes, freezeFrames, speedEngine]);
+  }, [clip.id, sourceSpan, keyframes, freezeFrames, speedEngine]);
 
   const effectiveDuration = useMemo(() => {
     return speedEngine.getEffectiveDuration(clip.id);

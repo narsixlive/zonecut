@@ -1,255 +1,139 @@
-import React, { useMemo } from "react";
-import { motion } from "framer-motion";
-import { ChevronLeft, ChevronRight, X } from "@/icons/lucide-compat";
-import { ToolcraftIconButton as IconButton } from "@openreel/ui";
-import type { TourStep } from "./tour-steps";
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { X } from "@/icons/lucide-compat";
+import { TOUR_LABELS, type TourSide, type TourStep } from "./tour-steps";
+import type { TourRect } from "./useTour";
 
-interface TourPopoverProps {
-  step: TourStep;
-  targetRect: DOMRect | null;
-  currentStep: number;
-  totalSteps: number;
-  isFirstStep: boolean;
-  isLastStep: boolean;
-  onNext: () => void;
-  onPrev: () => void;
-  onSkip: () => void;
-  onGoToStep: (index: number) => void;
+const GAP = 16;
+const EDGE = 12;
+const MAX_WIDTH = 380;
+
+const clamp = (value: number, max: number) => Math.max(EDGE, Math.min(value, max - EDGE));
+
+/** Beside the target on the preferred side, else on any side with room, else on the emptier half. */
+export function placeBubble(
+  target: TourRect,
+  bubble: { width: number; height: number },
+  screen: { width: number; height: number },
+  preferred: TourSide,
+): { left: number; top: number } {
+  const right = target.left + target.width;
+  const bottom = target.top + target.height;
+  const room: Record<TourSide, number> = {
+    top: target.top - bubble.height,
+    bottom: screen.height - bottom - bubble.height,
+    left: target.left - bubble.width,
+    right: screen.width - right - bubble.width,
+  };
+  const side = ([preferred, "bottom", "top", "right", "left"] as const).find((candidate) => room[candidate] >= GAP + EDGE);
+  const centered = {
+    left: clamp(target.left + target.width / 2 - bubble.width / 2, screen.width - bubble.width),
+    top: clamp(target.top + target.height / 2 - bubble.height / 2, screen.height - bubble.height),
+  };
+  switch (side) {
+    case "top": return { left: centered.left, top: target.top - GAP - bubble.height };
+    case "bottom": return { left: centered.left, top: bottom + GAP };
+    case "left": return { left: target.left - GAP - bubble.width, top: centered.top };
+    case "right": return { left: right + GAP, top: centered.top };
+    default: return {
+      left: centered.left,
+      top: room.top > room.bottom ? EDGE : Math.max(EDGE, screen.height - bubble.height - EDGE),
+    };
+  }
 }
 
-const POPOVER_WIDTH = 320;
-const POPOVER_MARGIN = 16;
-const ARROW_SIZE = 8;
+export const TourPopover: React.FC<{
+  step: TourStep;
+  target: TourRect;
+  index: number;
+  total: number;
+  onNext: () => void;
+  onPrevious: () => void;
+  onClose: () => void;
+}> = ({ step, target, index, total, onNext, onPrevious, onClose }) => {
+  const bubbleRef = useRef<HTMLDivElement>(null);
+  const nextRef = useRef<HTMLButtonElement>(null);
+  const [height, setHeight] = useState(0);
+  const id = useId();
+  const screen = { width: window.innerWidth, height: window.innerHeight };
+  const width = Math.min(MAX_WIDTH, screen.width - EDGE * 2);
 
-export const TourPopover: React.FC<TourPopoverProps> = ({
-  step,
-  targetRect,
-  currentStep,
-  totalSteps,
-  isFirstStep,
-  isLastStep,
-  onNext,
-  onPrev,
-  onSkip,
-  onGoToStep,
-}) => {
-  const { position: computedPosition, arrowPosition } = useMemo(() => {
-    if (!targetRect || step.position === "center") {
-      return { position: { x: 0, y: 0 }, arrowPosition: null };
-    }
+  // The text decides the height: measure it before the browser paints.
+  useLayoutEffect(() => {
+    setHeight(bubbleRef.current?.offsetHeight ?? 0);
+  }, [step, width, screen.height]);
 
-    const viewport = {
-      width: window.innerWidth,
-      height: window.innerHeight,
+  // Focus sits on « Suivant » (Enter goes on) and goes back where it was at the end.
+  useEffect(() => {
+    const before = document.activeElement;
+    return () => { if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true }); };
+  }, []);
+  useEffect(() => { nextRef.current?.focus({ preventScroll: true }); }, [step]);
+
+  // Capture phase: the editor's own shortcuts (S, Space, arrows…) stay off during the tour.
+  const keys = useRef({ onNext, onPrevious, onClose });
+  keys.current = { onNext, onPrevious, onClose };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      event.stopPropagation();
+      if (event.key === "Escape") keys.current.onClose();
+      else if (event.key === "ArrowRight") keys.current.onNext();
+      else if (event.key === "ArrowLeft") keys.current.onPrevious();
+      else if (event.key === "Tab") {
+        const buttons = Array.from(bubbleRef.current?.querySelectorAll<HTMLElement>("button:not(:disabled)") ?? []);
+        const current = buttons.indexOf(document.activeElement as HTMLElement);
+        const target = current < 0 ? 0 : (current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+        event.preventDefault();
+        buttons[target]?.focus();
+      }
     };
-
-    let x = 0;
-    let y = 0;
-    let arrow: "top" | "bottom" | "left" | "right" | null = null;
-
-    const padding = 12;
-    const rect = {
-      left: targetRect.left - padding,
-      top: targetRect.top - padding,
-      right: targetRect.right + padding,
-      bottom: targetRect.bottom + padding,
-      width: targetRect.width + padding * 2,
-      height: targetRect.height + padding * 2,
-    };
-
-    switch (step.position) {
-      case "right":
-        x = rect.right + POPOVER_MARGIN;
-        y = rect.top + rect.height / 2 - 100;
-        arrow = "left";
-        break;
-      case "left":
-        x = rect.left - POPOVER_WIDTH - POPOVER_MARGIN;
-        y = rect.top + rect.height / 2 - 100;
-        arrow = "right";
-        break;
-      case "top":
-        x = rect.left + rect.width / 2 - POPOVER_WIDTH / 2;
-        y = rect.top - 200 - POPOVER_MARGIN;
-        arrow = "bottom";
-        break;
-      case "bottom":
-        x = rect.left + rect.width / 2 - POPOVER_WIDTH / 2;
-        y = rect.bottom + POPOVER_MARGIN;
-        arrow = "top";
-        break;
-    }
-
-    x = Math.max(POPOVER_MARGIN, Math.min(x, viewport.width - POPOVER_WIDTH - POPOVER_MARGIN));
-    y = Math.max(POPOVER_MARGIN, Math.min(y, viewport.height - 250));
-
-    return { position: { x, y }, arrowPosition: arrow };
-  }, [targetRect, step.position]);
-
-  const isCentered = step.position === "center" || !targetRect;
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, scale: 0.95 }}
-      animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0, scale: 0.95 }}
-      transition={{ type: "spring", stiffness: 500, damping: 30 }}
-      className={`fixed z-[102] ${isCentered ? "inset-0 flex items-center justify-center pointer-events-none" : ""}`}
-      style={
-        isCentered
-          ? undefined
-          : {
-              left: computedPosition.x,
-              top: computedPosition.y,
-              width: POPOVER_WIDTH,
-            }
-      }
+    <div
+      ref={bubbleRef}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-text`}
+      className="absolute overflow-y-auto rounded-xl border border-border-strong bg-bg-1 p-4 text-fg shadow-2xl"
+      style={{ ...placeBubble(target, { width, height }, screen, step.side), width, maxHeight: screen.height - EDGE * 2 }}
     >
-      <div
-        className="relative bg-background-secondary border border-border rounded-xl shadow-2xl pointer-events-auto"
-        style={{ width: isCentered ? POPOVER_WIDTH : "100%" }}
-      >
-        {arrowPosition && !isCentered && (
-          <div
-            className="absolute w-0 h-0"
-            style={{
-              ...(arrowPosition === "left" && {
-                left: -ARROW_SIZE,
-                top: "50%",
-                transform: "translateY(-50%)",
-                borderTop: `${ARROW_SIZE}px solid transparent`,
-                borderBottom: `${ARROW_SIZE}px solid transparent`,
-                borderRight: `${ARROW_SIZE}px solid var(--border)`,
-              }),
-              ...(arrowPosition === "right" && {
-                right: -ARROW_SIZE,
-                top: "50%",
-                transform: "translateY(-50%)",
-                borderTop: `${ARROW_SIZE}px solid transparent`,
-                borderBottom: `${ARROW_SIZE}px solid transparent`,
-                borderLeft: `${ARROW_SIZE}px solid var(--border)`,
-              }),
-              ...(arrowPosition === "top" && {
-                top: -ARROW_SIZE,
-                left: "50%",
-                transform: "translateX(-50%)",
-                borderLeft: `${ARROW_SIZE}px solid transparent`,
-                borderRight: `${ARROW_SIZE}px solid transparent`,
-                borderBottom: `${ARROW_SIZE}px solid var(--border)`,
-              }),
-              ...(arrowPosition === "bottom" && {
-                bottom: -ARROW_SIZE,
-                left: "50%",
-                transform: "translateX(-50%)",
-                borderLeft: `${ARROW_SIZE}px solid transparent`,
-                borderRight: `${ARROW_SIZE}px solid transparent`,
-                borderTop: `${ARROW_SIZE}px solid var(--border)`,
-              }),
-            }}
-          />
-        )}
-
-        <IconButton
-          label="Passer la visite"
-          icon={<X size={14} />}
-          variant="ghost"
-          size="sm"
-          onClick={onSkip}
-          className="absolute top-3 right-3 p-1 rounded hover:bg-background-tertiary text-text-muted hover:text-text-primary transition-colors"
-        />
-
-        <div className="p-6">
-          <motion.h2
-            key={`title-${currentStep}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="text-lg font-bold text-text-primary mb-2"
-          >
-            {step.title}
-          </motion.h2>
-
-          <motion.p
-            key={`desc-${currentStep}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15 }}
-            className="text-sm text-text-secondary mb-4"
-          >
-            {step.description}
-          </motion.p>
-
-          {step.tips && step.tips.length > 0 && (
-            <motion.div
-              key={`tips-${currentStep}`}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2 }}
-              className="bg-background-tertiary rounded-lg p-3 mb-4"
-            >
-              <ul className="space-y-1.5">
-                {step.tips.map((tip, index) => (
-                  <li
-                    key={index}
-                    className="flex items-start gap-2 text-xs text-text-secondary"
-                  >
-                    <span className="text-primary mt-0.5">•</span>
-                    {tip}
-                  </li>
-                ))}
-              </ul>
-            </motion.div>
-          )}
-
-          <div className="flex items-center justify-center gap-1.5 mb-4">
-            {Array.from({ length: totalSteps }).map((_, index) => (
-              <button
-                key={index}
-                type="button"
-                aria-label={`Aller à l’étape ${index + 1}`}
-                onClick={() => onGoToStep(index)}
-                className={`w-2 h-2 rounded-full transition-all ${
-                  index === currentStep
-                    ? "bg-accent scale-110"
-                    : "bg-border hover:bg-fg-muted"
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-
-        <div className="grid grid-cols-[88px_1fr_108px] items-center gap-3 px-4 py-3 border-t border-border bg-background-tertiary rounded-b-xl">
-          <button
-            type="button"
-            aria-label="Retour"
-            onClick={onPrev}
-            disabled={isFirstStep}
-            className="inline-flex h-9 min-w-[88px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium text-text-secondary transition-colors hover:bg-background-secondary hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <ChevronLeft size={14} className="shrink-0" aria-hidden />
-            <span>Retour</span>
-          </button>
-
-          <button
-            type="button"
-            aria-label="Passer la visite"
-            onClick={onSkip}
-            className="mx-auto inline-flex h-9 items-center justify-center whitespace-nowrap rounded-lg px-3 text-xs font-medium text-text-muted transition-colors hover:bg-background-secondary hover:text-text-secondary"
-          >
-            Passer
-          </button>
-
-          <button
-            type="button"
-            aria-label={isLastStep ? "C’est parti" : "Suivant"}
-            onClick={onNext}
-            className="inline-flex h-9 min-w-[108px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <span>{isLastStep ? "C’est parti" : "Suivant"}</span>
-            {!isLastStep && <ChevronRight size={14} className="shrink-0" aria-hidden />}
-          </button>
-        </div>
+      <div className="flex items-center justify-between">
+        <span className="text-[14px] font-medium text-fg-muted">{TOUR_LABELS.counter(index + 1, total)}</span>
+        <button
+          type="button"
+          aria-label={TOUR_LABELS.close}
+          title={TOUR_LABELS.close}
+          onClick={onClose}
+          className="-mr-2 -mt-2 grid h-11 w-11 place-items-center rounded-lg text-fg-2 hover:bg-hover hover:text-fg"
+        >
+          <X size={20} aria-hidden />
+        </button>
       </div>
-    </motion.div>
+      <div aria-live="polite">
+        <h2 id={`${id}-title`} className="m-0 text-[18px] font-bold leading-snug text-fg">{step.title}</h2>
+        <p id={`${id}-text`} className="mb-0 mt-2 text-[16px] leading-relaxed text-fg-2">{step.text}</p>
+      </div>
+      <div className="mt-4 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onPrevious}
+          disabled={index === 0}
+          className="h-11 rounded-lg px-3 text-[15px] font-medium text-fg-2 hover:bg-hover hover:text-fg disabled:invisible"
+        >
+          {TOUR_LABELS.back}
+        </button>
+        <button
+          ref={nextRef}
+          type="button"
+          onClick={onNext}
+          className="h-11 rounded-lg bg-accent px-5 text-[15px] font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          {index === total - 1 ? TOUR_LABELS.done : TOUR_LABELS.next}
+        </button>
+      </div>
+    </div>
   );
 };

@@ -19,7 +19,12 @@ import { useUIStore } from "../../stores/ui-store";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import { useEditorInitialization } from "../../hooks/useEditorInitialization";
 import { useCompactEditor } from "../../hooks/useCompactEditor";
+import { usePhoneEditor } from "../../hooks/usePhoneEditor";
+import { MobilePreviewTransport } from "./mobile/MobilePreviewTransport";
+import { MobileEditorTools } from "./mobile/MobileEditorTools";
+import { MobileCaptionSheet, captionSourceClipId } from "./mobile/MobileCaptionSheet";
 import "./editor-responsive.css";
+import "./mobile/mobile-editor.css";
 
 import { STUDIO_AI_CHAT_ENABLED, STUDIO_FULL } from "../../zonescene/studio-scope";
 
@@ -90,6 +95,9 @@ const useAutoSave = () => {
  */
 export const EditorInterface: React.FC = () => {
   const compact = useCompactEditor();
+  // Phone (portrait, touch, mobile browser): CapCut layout — preview, transport, timeline, tool dock.
+  const phone = usePhoneEditor();
+  const [captionClipId, setCaptionClipId] = useState<string | null | undefined>(undefined);
   const [compactPanel, setCompactPanel] = useState<"timeline" | "media" | "inspector" | "chat">("timeline");
   const [hasOpenedChat, setHasOpenedChat] = useState(false);
   const { initialized, initializing, initError, initStatus, retry } =
@@ -210,11 +218,12 @@ export const EditorInterface: React.FC = () => {
       if (compact) setCompactPanel("chat");
     }
   }, [chatVisible, compact]);
-  const openCompactPanel = (panel: typeof compactPanel) => {
+  // Stable: the tour calls it from an effect, a new function per render would loop.
+  const openCompactPanel = useCallback((panel: typeof compactPanel) => {
     setCompactPanel(panel);
     setPanelVisible("agentChat", panel === "chat");
     if (panel === "chat") setHasOpenedChat(true);
-  };
+  }, [setPanelVisible]);
 
   const mediaRef = useRef(mediaWidth);
   const inspectorRef = useRef(inspectorWidth);
@@ -345,7 +354,14 @@ export const EditorInterface: React.FC = () => {
   const effectiveTimelineVh = timelineMaximized
     ? COMPACT_TIMELINE_VH
     : timelineVh;
-  const gridStyle: React.CSSProperties = compact
+  const gridStyle: React.CSSProperties = phone
+    ? {
+        gridTemplateColumns: "minmax(0, 1fr)",
+        // Landscape phone (~390 px tall): the stage gives way so the timeline keeps ~110 px.
+        gridTemplateRows: "minmax(90px, min(38%, calc(100% - 52px - 110px))) 52px minmax(0, 1fr)",
+        gridTemplateAreas: `'stage' 'transport' '${compactPanel === "chat" ? "timeline" : compactPanel}'`,
+      }
+    : compact
     ? { gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(220px, 48%) minmax(0, 1fr)", gridTemplateAreas: `'stage' '${compactPanel}'` }
     : chatVisible
     ? {
@@ -364,12 +380,19 @@ export const EditorInterface: React.FC = () => {
   return (
     <div
       ref={rootRef}
-      className={`editor-shell w-full h-full bg-bg text-fg overflow-hidden font-sans select-none relative z-20 flex flex-col ${compact ? "editor-compact" : ""}`}
+      className={`editor-shell w-full h-full bg-bg text-fg overflow-hidden font-sans select-none relative z-20 flex flex-col ${compact ? "editor-compact" : ""} ${phone ? "editor-phone" : ""}`}
     >
       <Toolbar />
+      {phone && compactPanel !== "timeline" && (
+        <div className="mobile-clip-heading" style={{ borderBottom: "1px solid var(--border)", flexShrink: 0 }}>
+          <button type="button" onClick={() => setCompactPanel("timeline")}>← Timeline</button>
+          <span>{compactPanel === "media" ? "Médias" : "Réglages du clip"}</span>
+          <span style={{ width: 44, flex: "none" }} />
+        </div>
+      )}
 
       <div className="editor-body flex-1 min-h-0 flex">
-        <div className="editor-rail" hidden={compact && compactPanel !== "media"}><EditorActionRail /></div>
+        <div className="editor-rail" hidden={phone || (compact && compactPanel !== "media")}><EditorActionRail /></div>
         <div
           className={`editor-workspace flex-1 min-w-0 min-h-0 grid gap-0 bg-bg p-2.5 ${chatVisible && !compact ? "ai-workspace-grid" : ""}`}
           style={gridStyle}
@@ -408,6 +431,8 @@ export const EditorInterface: React.FC = () => {
             <Preview />
           </PanelErrorBoundary>
         </div>
+
+        {phone && <div style={{ gridArea: "transport" }}><MobilePreviewTransport /></div>}
 
         {!chatVisible && <><div
           hidden={compact}
@@ -495,7 +520,7 @@ export const EditorInterface: React.FC = () => {
             </div>
           )}
 
-          {compact && selectedItems.length > 0 && (
+          {compact && !phone && selectedItems.length > 0 && (
             <button type="button" onClick={() => openCompactPanel("inspector")} className="shrink-0 text-xs text-accent bg-accent/10">
               Régler le clip sélectionné · coupe, sous-titres, son et effets
             </button>
@@ -529,7 +554,14 @@ export const EditorInterface: React.FC = () => {
       </div>
       </div>
 
-      {compact && (
+      {phone && (
+        <>
+          <MobileEditorTools onPanel={openCompactPanel} onCaptions={() => setCaptionClipId(captionSourceClipId())} />
+          <MobileCaptionSheet open={captionClipId !== undefined} clipId={captionClipId ?? null}
+            onOpenChange={(open) => { if (!open) setCaptionClipId(undefined); }} />
+        </>
+      )}
+      {compact && !phone && (
         <nav aria-label="Espace de travail" className="editor-workspace-tabs">
           {([
             ["timeline", "Timeline"], ["media", "Médias"], ["inspector", "Réglages"],
@@ -548,8 +580,10 @@ export const EditorInterface: React.FC = () => {
         onClose={() => setShowShortcutsOverlay(false)}
       />
 
-      <SpotlightTour />
-      <MoGraphTour />
+      {/* Started by « Tutoriel » only. One-panel layouts let it open the panel it talks about. */}
+      <SpotlightTour phone={phone} openPanel={compact ? openCompactPanel : undefined} />
+      {/* Its only entry point is the full build's rail menu. */}
+      {STUDIO_FULL && !phone && <MoGraphTour />}
     </div>
   );
 };

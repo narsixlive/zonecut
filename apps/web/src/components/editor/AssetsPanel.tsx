@@ -16,7 +16,7 @@ import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
 import { useTimelineStore } from "../../stores/timeline-store";
 import type { MediaItem } from "@openreel/core";
-import { AspectRatioMatchDialog } from "./dialogs/AspectRatioMatchDialog";
+import { importMediaFiles } from "../../utils/first-video-placement";
 import { AIGenTab } from "./AIGenTab";
 import { RecipesTab } from "./panels/RecipesTab";
 import { TemplatesTab } from "./panels/TemplatesTab";
@@ -648,12 +648,6 @@ export const AssetsPanel: React.FC = () => {
   const [isImporting, setIsImporting] = useState(false);
   const [importProgress, setImportProgress] = useState("");
   const [showOnlyMissing, setShowOnlyMissing] = useState(false);
-  const [showAspectRatioDialog, setShowAspectRatioDialog] = useState(false);
-  const [aspectRatioDialogData, setAspectRatioDialogData] = useState<{
-    videoWidth: number;
-    videoHeight: number;
-    itemToAdd: MediaItem;
-  } | null>(null);
   const [sortOrder, setSortOrder] = useState<"none" | "asc" | "desc">("none");
   const [generatingBackground, setGeneratingBackground] = useState<
     string | null
@@ -671,7 +665,6 @@ export const AssetsPanel: React.FC = () => {
     importMedia,
     deleteMedia,
     replaceMediaAsset,
-    updateSettings,
     setKieAIItemState,
   } = useProjectStore();
   const mediaItems = project.mediaLibrary.items;
@@ -699,7 +692,8 @@ export const AssetsPanel: React.FC = () => {
           return sortOrder === "desc" ? -comparison : comparison;
         });
 
-  // Handle file import with loading state
+  // Handle file import with loading state. Into an empty project, the first video goes on the
+  // timeline at 0 (CapCut): importing is enough to start cutting.
   const handleFileImport = useCallback(
     async (files: FileList | null) => {
       if (!files || files.length === 0) return;
@@ -708,21 +702,11 @@ export const AssetsPanel: React.FC = () => {
       const fileArray = Array.from(files);
 
       try {
-        for (let i = 0; i < fileArray.length; i++) {
-          const file = fileArray[i];
+        await importMediaFiles(useProjectStore.getState, fileArray, (file, i) => {
           setImportProgress(
             `Importation de ${file.name} (${i + 1}/${fileArray.length})...`,
           );
-
-          const result = await importMedia(file);
-
-          // If it's a video with audio, extract audio to separate track
-          if (result.success && file.type.startsWith("video/")) {
-            setImportProgress(`Extraction de l'audio de ${file.name}...`);
-            // Audio extraction is handled by the importMedia function
-            // The audio track is created automatically when adding to timeline
-          }
-        }
+        });
       } catch (error) {
         console.error("Import failed:", error);
       } finally {
@@ -730,7 +714,7 @@ export const AssetsPanel: React.FC = () => {
         setImportProgress("");
       }
     },
-    [importMedia],
+    [],
   );
 
   // Handle drag and drop import — capture FileSystemFileHandle for each dropped file
@@ -894,59 +878,7 @@ export const AssetsPanel: React.FC = () => {
     await addClipToNewTrack(item.id, playheadPosition);
   }, [playheadPosition]);
 
-  const handleConfirmAspectRatioMatch = useCallback(async () => {
-    if (!aspectRatioDialogData) return;
-
-    await updateSettings({
-      width: aspectRatioDialogData.videoWidth,
-      height: aspectRatioDialogData.videoHeight,
-    });
-
-    const itemToAdd = aspectRatioDialogData.itemToAdd;
-    setShowAspectRatioDialog(false);
-    setAspectRatioDialogData(null);
-
-    await addMediaToTimeline(itemToAdd);
-  }, [aspectRatioDialogData, updateSettings, addMediaToTimeline]);
-
-  const handleCancelAspectRatioMatch = useCallback(async () => {
-    if (!aspectRatioDialogData) return;
-
-    const itemToAdd = aspectRatioDialogData.itemToAdd;
-    setShowAspectRatioDialog(false);
-    setAspectRatioDialogData(null);
-
-    await addMediaToTimeline(itemToAdd);
-  }, [aspectRatioDialogData, addMediaToTimeline]);
-
-  const handleAddToTimeline = useCallback(
-    async (item: MediaItem) => {
-      const { project: currentProject } = useProjectStore.getState();
-      const tracks = currentProject.timeline.tracks;
-      const hasClips = tracks.some((track) => track.clips.length > 0);
-
-      if (
-        !hasClips &&
-        item.type === "video" &&
-        item.metadata?.width &&
-        item.metadata?.height
-      ) {
-        const videoWidth = item.metadata.width;
-        const videoHeight = item.metadata.height;
-        const projectWidth = currentProject.settings.width;
-        const projectHeight = currentProject.settings.height;
-
-        if (videoWidth !== projectWidth || videoHeight !== projectHeight) {
-          setAspectRatioDialogData({ videoWidth, videoHeight, itemToAdd: item });
-          setShowAspectRatioDialog(true);
-          return;
-        }
-      }
-
-      await addMediaToTimeline(item);
-    },
-    [addMediaToTimeline],
-  );
+  const handleAddToTimeline = addMediaToTimeline;
 
   const triggerFileInput = useCallback(() => {
     fileInputRef.current?.click();
@@ -1014,6 +946,7 @@ export const AssetsPanel: React.FC = () => {
               <div className="flex gap-2 mb-[18px]">
                 <button
                   type="button"
+                  data-tour="import"
                   aria-label="Importer des médias"
                   onClick={triggerFileInput}
                   className="flex-1 flex items-center justify-center gap-[7px] bg-bg border border-border rounded-[9px] p-[10px] font-medium text-[13px] text-fg-2"
@@ -1531,7 +1464,7 @@ export const AssetsPanel: React.FC = () => {
       className="w-full h-full bg-bg-1 overflow-hidden flex flex-row relative"
     >
       {/* ── Vertical tool rail (icon + label, left) ───────────── */}
-      <div className="flex flex-col items-center gap-1 px-0 py-[14px] border-r border-border bg-bg-1 overflow-y-auto scrollbar-none shrink-0 w-[92px]">
+      <div data-tour="asset-tabs" className="flex flex-col items-center gap-1 px-0 py-[14px] border-r border-border bg-bg-1 overflow-y-auto scrollbar-none shrink-0 w-[92px]">
         {ASSETS_TABS.filter((tab) => STUDIO_ASSET_TABS.has(tab.value)).map((tab) => {
           const Icon = TAB_ICONS[tab.value];
           const isActive = activeTab === tab.value;
@@ -1592,18 +1525,6 @@ export const AssetsPanel: React.FC = () => {
           {renderSectionContent(activeTab)}
         </div>
       </div>
-
-      {aspectRatioDialogData && (
-        <AspectRatioMatchDialog
-          isOpen={showAspectRatioDialog}
-          videoWidth={aspectRatioDialogData.videoWidth}
-          videoHeight={aspectRatioDialogData.videoHeight}
-          currentWidth={project.settings.width}
-          currentHeight={project.settings.height}
-          onConfirm={handleConfirmAspectRatioMatch}
-          onCancel={handleCancelAspectRatioMatch}
-        />
-      )}
 
       {kieaiDialog && (
         <KieAIImageDialog

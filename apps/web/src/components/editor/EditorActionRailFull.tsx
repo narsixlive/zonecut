@@ -26,7 +26,6 @@ import { useSettingsStore } from "../../stores/settings-store";
 import { useRouter } from "../../hooks/use-router";
 import {
   startTour,
-  ONBOARDING_KEY,
   startMoGraphTour,
   MOGRAPH_TOUR_KEY,
 } from "./tour";
@@ -188,10 +187,7 @@ export const EditorActionRail: React.FC = () => {
           {
             label: "Editor tour",
             icon: <Play size={14} aria-hidden />,
-            onClick: () => {
-              localStorage.removeItem(ONBOARDING_KEY);
-              startTour();
-            },
+            onClick: startTour,
           },
           {
             label: "Animation & effects tour",

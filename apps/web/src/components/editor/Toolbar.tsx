@@ -5,6 +5,7 @@ import {
   Settings,
   MoreHorizontal,
   Video,
+  GraduationCap,
 } from "@/icons/lucide-compat";
 import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
@@ -19,7 +20,11 @@ import {
   type TimeEstimate,
 } from "@openreel/core";
 import { ExportDialog } from "./ExportDialog";
+import { usePhoneEditor } from "../../hooks/usePhoneEditor";
+import { MobileEditorHeader } from "./mobile/MobileEditorHeader";
+import { MobileExportSheet } from "./mobile/MobileExportSheet";
 import { CompressDialog } from "./CompressDialog";
+import { startTour, TOUR_LABELS } from "./tour";
 import { deriveSourceExportMatch } from "../../services/export-source-match";
 import { useExportRunner, extForFormat, exportFilename, type ExportDeliveryMode } from "../../services/export-runner";
 import { ScreenRecorder } from "./ScreenRecorder";
@@ -51,6 +56,8 @@ type ExportType =
   | "project";
 
 export const Toolbar: React.FC = () => {
+  const phone = usePhoneEditor();
+  const [phoneExportOpen, setPhoneExportOpen] = useState(false);
   const project = useProjectStore((state) => state.project);
   const loopStart = useTimelineStore((state) => state.loopStart);
   const loopEnd = useTimelineStore((state) => state.loopEnd);
@@ -379,6 +386,26 @@ export const Toolbar: React.FC = () => {
     },
   ];
 
+  if (phone) {
+    // Phone: compact header + export sheet (MP4 download); the desktop dialogs stay unmounted.
+    return (
+      <>
+        <MobileEditorHeader
+          exportState={exportState}
+          onExport={() => setPhoneExportOpen(true)}
+          onCancel={handleCancelExport}
+          onDismissError={resetError}
+        />
+        <MobileExportSheet
+          open={phoneExportOpen || isExportDialogOpen}
+          onOpenChange={(open) => { setPhoneExportOpen(open); if (!open && isExportDialogOpen) closeModal(); }}
+          hasAudio={project.timeline.tracks.some((track) => trackHasAudioItems(project, track.id))}
+          onExport={(settings) => { setPhoneExportOpen(false); void handleCustomExport(settings, "download"); }}
+        />
+      </>
+    );
+  }
+
   return (
     <header className="h-[60px] flex items-center gap-2 px-2 sm:gap-[18px] sm:px-[18px] bg-bg-1 border-b border-border shrink-0 z-30 relative">
 
@@ -412,8 +439,18 @@ export const Toolbar: React.FC = () => {
         <ProjectSwitcher />
       </div>
 
-      {/* ─── Right: export only ───────────────────────────────── */}
-      <div className="flex items-center justify-end shrink-0">
+      {/* ─── Right: tutorial + export ─────────────────────────── */}
+      <button
+        type="button"
+        onClick={startTour}
+        aria-label={TOUR_LABELS.start}
+        title="Voir où sont les boutons, étape par étape"
+        className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[8px] border border-border-strong bg-bg-2 px-3 text-[13px] font-semibold text-fg hover:bg-hover"
+      >
+        <GraduationCap size={17} aria-hidden />
+        <span className="hidden sm:inline">{TOUR_LABELS.start}</span>
+      </button>
+      <div data-tour="export" className="flex items-center justify-end shrink-0">
         {/* Export */}
         {exportState.isExporting ? (
           <button

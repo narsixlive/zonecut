@@ -191,7 +191,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-background overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-background overflow-y-auto sm:overflow-hidden">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(76,127,255,0.14),transparent_60%)]" />
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(4,5,7,0.6),transparent_50%)]" />
 
@@ -202,7 +202,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
         {STUDIO_BACK_LABEL}
       </a>
 
-      <div className="relative h-full flex flex-col items-center justify-center px-6">
+      <div className="relative min-h-full flex flex-col items-center justify-center px-6 pt-16 sm:h-full sm:pt-0">
         <div className="w-full max-w-3xl">
           <div className="flex flex-col items-center text-center mb-12">
             <div className="flex items-center gap-3 mb-6">
@@ -295,7 +295,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
             })}
           </div>
 
-          <div className="flex items-center justify-center gap-3">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             {STUDIO_TEMPLATES_ENABLED && (
               <Button
                 label="Parcourir les modèles"
@@ -322,7 +322,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
           </div>
         </div>
 
-        <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4">
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:absolute sm:bottom-6 sm:left-1/2 sm:mt-0 sm:-translate-x-1/2 sm:flex-nowrap sm:pb-0">
           <div className="flex items-center gap-2">
             <ToolcraftSwitchControl
               label="Ignorer au démarrage"
@@ -331,9 +331,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
             />
           </div>
 
-          <span className="text-text-muted/30">·</span>
+          <span className="text-text-muted/30 max-sm:hidden">·</span>
 
-          <Text type="supporting" color="secondary" className="text-xs text-text-muted/60">
+          <Text type="supporting" color="secondary" className="text-xs text-text-muted/60 max-sm:hidden">
             Appuie sur{" "}
             <kbd className="px-1.5 py-0.5 bg-background-tertiary border border-border rounded text-text-muted font-mono text-[10px]">
               Échap
@@ -341,7 +341,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
             pour ignorer
           </Text>
 
-          <span className="text-text-muted/30">·</span>
+          <span className="text-text-muted/30 max-sm:hidden">·</span>
 
           {/* GDPR: no media leaves the machine, but the legal pages stay one click away. */}
           <a href="/mentions-legales" className="whitespace-nowrap text-xs text-text-muted/60 hover:text-text-primary">

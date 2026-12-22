@@ -18,16 +18,22 @@ export const WHISPER_MODELS: Record<WhisperModelKey, WhisperModelDefinition> = {
     downloadSize: "Environ 300 Mo",
     description: "Sous-titres en local, sur votre ordinateur",
   },
+  // Phones: ~4x lighter, so the model and the video fit in a mobile tab's memory.
   fast: {
     id: "onnx-community/whisper-tiny",
-    label: "Fast · Whisper Tiny",
-    shortLabel: "Whisper Tiny",
-    downloadSize: "About 100 MB",
-    description: "Fastest option for drafts and lower-memory devices",
+    label: "Whisper Tiny",
+    shortLabel: "Sous-titres automatiques (léger)",
+    downloadSize: "Environ 100 Mo",
+    description: "Plus léger, pour téléphone : un peu moins précis",
   },
 };
 
 export const DEFAULT_WHISPER_MODEL: WhisperModelKey = "accurate";
+
+/** Phones default to the light model (tab memory); desktops keep the accurate one. */
+export function defaultWhisperModel(phone: boolean): WhisperModelKey {
+  return phone ? "fast" : DEFAULT_WHISPER_MODEL;
+}
 
 /** Where the model files are fetched from (scripts/build-studio.mjs): the host's storage or /studio/models/. */
 export const WHISPER_MODELS_BASE_URL =

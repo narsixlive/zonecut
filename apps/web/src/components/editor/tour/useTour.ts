@@ -1,151 +1,92 @@
-import { useState, useCallback, useEffect, useSyncExternalStore } from "react";
-import { TOUR_STEPS, ONBOARDING_KEY } from "./tour-steps";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import type { TourStep } from "./tour-steps";
 
-interface TourState {
-  isActive: boolean;
-  currentStep: number;
-}
-
-let tourState: TourState = {
-  isActive: false,
-  currentStep: 0,
-};
-
+/** `stepId` null = the first step. The tour only ever starts from a click on « Tutoriel ». */
+let tour: { active: boolean; stepId: string | null } = { active: false, stepId: null };
 const listeners = new Set<() => void>();
 
-function emitChange() {
+function setTour(next: typeof tour) {
+  tour = next;
   listeners.forEach((listener) => listener());
 }
 
-function subscribe(listener: () => void) {
+const subscribe = (listener: () => void) => {
   listeners.add(listener);
-  return () => listeners.delete(listener);
-}
+  return () => { listeners.delete(listener); };
+};
 
-function getSnapshot(): TourState {
-  return tourState;
-}
+export const startTour = () => setTour({ active: true, stepId: null });
+export const stopTour = () => setTour({ active: false, stepId: null });
 
-function setTourState(updates: Partial<TourState>) {
-  tourState = { ...tourState, ...updates };
-  emitChange();
-}
+export interface TourRect { left: number; top: number; width: number; height: number }
 
-export function startTour() {
-  setTourState({ isActive: true, currentStep: 0 });
-}
+const targetElements = (step: TourStep) =>
+  step.targets.flatMap((name) => Array.from(document.querySelectorAll<HTMLElement>(`[data-tour="${name}"]`)));
 
-export function stopTour() {
-  setTourState({ isActive: false });
-}
-
-export function useTour() {
-  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-  const [targetRect, setTargetRect] = useState<DOMRect | null>(null);
-
-  const step = TOUR_STEPS[state.currentStep];
-  const isFirstStep = state.currentStep === 0;
-  const isLastStep = state.currentStep === TOUR_STEPS.length - 1;
-
-  const updateTargetRect = useCallback(() => {
-    if (!step?.target) {
-      setTargetRect(null);
-      return;
+/** Where the step points right now, or null when none of its targets is on screen. */
+export function visibleTargetRect(step: TourStep): TourRect | null {
+  for (const element of targetElements(step)) {
+    const { left, top, width, height } = element.getBoundingClientRect();
+    if (width > 0 && height > 0 && left < window.innerWidth && top < window.innerHeight && left + width > 0 && top + height > 0) {
+      return { left, top, width, height };
     }
+  }
+  return null;
+}
 
-    const el = document.querySelector(step.target);
-    if (el) {
-      setTargetRect(el.getBoundingClientRect());
-    } else {
-      setTargetRect(null);
-    }
-  }, [step?.target]);
+/** The target sits in a closed panel (one panel at a time on small screens) the tour can open. */
+const inClosedPanel = (step: TourStep) =>
+  Boolean(step.panel) && targetElements(step).some((element) => element.closest(".editor-panel[hidden]"));
+
+type OpenPanel = (panel: NonNullable<TourStep["panel"]>) => void;
+
+export const reachableSteps = (steps: readonly TourStep[], canOpenPanel: boolean) =>
+  steps.filter((step) => visibleTargetRect(step) || (canOpenPanel && inClosedPanel(step)));
+
+interface TourView { step: TourStep; rect: TourRect; index: number; total: number; previousId?: string; nextId?: string }
+
+const sameView = (a: TourView | null, b: TourView) =>
+  a !== null && a.step === b.step && a.index === b.index && a.total === b.total &&
+  a.previousId === b.previousId && a.nextId === b.nextId &&
+  a.rect.left === b.rect.left && a.rect.top === b.rect.top && a.rect.width === b.rect.width && a.rect.height === b.rect.height;
+
+/**
+ * Follows the current step on screen. A step whose target is not there is skipped, including when
+ * it disappears midway (resize, rotation). `openPanel` is given on one-panel-at-a-time layouts.
+ */
+export function useTour(steps: readonly TourStep[], openPanel?: OpenPanel) {
+  const { active, stepId } = useSyncExternalStore(subscribe, () => tour);
+  const [view, setView] = useState<TourView | null>(null);
+
+  const sync = useCallback(() => {
+    const reachable = reachableSteps(steps, Boolean(openPanel));
+    const from = steps.findIndex((step) => step.id === stepId);
+    const step = reachable.find((candidate) => steps.indexOf(candidate) >= from) ?? reachable.at(-1);
+    if (!step) { setView(null); return; }
+    const rect = visibleTargetRect(step);
+    // Closed panel: open it, the next tick finds the target. The previous step stays up meanwhile.
+    if (!rect) { if (step.panel) openPanel?.(step.panel); return; }
+    const index = reachable.indexOf(step);
+    const next = { step, rect, index, total: reachable.length, previousId: reachable[index - 1]?.id, nextId: reachable[index + 1]?.id };
+    setView((current) => (sameView(current, next) ? current : next));
+  }, [steps, stepId, openPanel]);
 
   useEffect(() => {
-    if (!state.isActive) return;
-
-    updateTargetRect();
-
-    const handleResize = () => updateTargetRect();
-    window.addEventListener("resize", handleResize);
-
-    const interval = setInterval(updateTargetRect, 100);
-
+    if (!active) { setView(null); return; }
+    sync();
+    const interval = setInterval(sync, 100);
+    window.addEventListener("resize", sync);
     return () => {
-      window.removeEventListener("resize", handleResize);
       clearInterval(interval);
+      window.removeEventListener("resize", sync);
     };
-  }, [state.isActive, state.currentStep, updateTargetRect]);
+  }, [active, sync]);
 
-  const start = useCallback(() => {
-    setTourState({ currentStep: 0, isActive: true });
-  }, []);
+  // Leaving the editor closes the tour: it must not reappear on the next project.
+  useEffect(() => stopTour, []);
 
-  const next = useCallback(() => {
-    if (isLastStep) {
-      localStorage.setItem(ONBOARDING_KEY, "true");
-      setTourState({ isActive: false });
-    } else {
-      setTourState({ currentStep: state.currentStep + 1 });
-    }
-  }, [isLastStep, state.currentStep]);
+  const next = () => (view?.nextId ? setTour({ active: true, stepId: view.nextId }) : stopTour());
+  const previous = () => { if (view?.previousId) setTour({ active: true, stepId: view.previousId }); };
 
-  const prev = useCallback(() => {
-    if (!isFirstStep) {
-      setTourState({ currentStep: state.currentStep - 1 });
-    }
-  }, [isFirstStep, state.currentStep]);
-
-  const skip = useCallback(() => {
-    localStorage.setItem(ONBOARDING_KEY, "true");
-    setTourState({ isActive: false });
-  }, []);
-
-  const goToStep = useCallback((index: number) => {
-    if (index >= 0 && index < TOUR_STEPS.length) {
-      setTourState({ currentStep: index });
-    }
-  }, []);
-
-  useEffect(() => {
-    const completed = localStorage.getItem(ONBOARDING_KEY);
-    if (!completed) {
-      const timer = setTimeout(() => {
-        start();
-      }, 500);
-      return () => clearTimeout(timer);
-    }
-  }, [start]);
-
-  useEffect(() => {
-    if (!state.isActive) return;
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        skip();
-      } else if (e.key === "ArrowRight" || e.key === "Enter") {
-        next();
-      } else if (e.key === "ArrowLeft") {
-        prev();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [state.isActive, next, prev, skip]);
-
-  return {
-    isActive: state.isActive,
-    currentStep: state.currentStep,
-    step,
-    targetRect,
-    isFirstStep,
-    isLastStep,
-    totalSteps: TOUR_STEPS.length,
-    start,
-    next,
-    prev,
-    skip,
-    goToStep,
-  };
+  return { view: active ? view : null, next, previous };
 }

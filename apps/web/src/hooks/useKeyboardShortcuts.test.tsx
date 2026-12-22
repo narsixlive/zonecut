@@ -21,7 +21,7 @@ vi.mock("../stores/ui-store", () => ({
   useUIStore: Object.assign(vi.fn(), { getState: mocks.uiState }),
 }));
 vi.mock("../services/project-manager", () => ({ projectManager: { saveProject: mocks.save } }));
-vi.mock("../stores/notification-store", () => ({ toast: { success: mocks.success, error: mocks.error } }));
+vi.mock("../stores/notification-store", () => ({ toast: { success: mocks.success, error: mocks.error, info: vi.fn() } }));
 vi.mock("../stores/project/insert-timeline-overlay", () => ({ insertTimelineOverlay: mocks.insertOverlay }));
 
 function press(key: string, options: Partial<KeyboardEvent> = {}) {

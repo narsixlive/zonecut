@@ -200,6 +200,95 @@ export function getSplittableTimelineItemIds(
     .map((item) => item.id);
 }
 
+/**
+ * What a playhead edit (split, trim to playhead) acts on, CapCut-style: with a selection, only the
+ * selected items under the playhead (none there → nothing, never an unselected clip); with no
+ * selection, the clip under the playhead on the first unlocked video track (then any unlocked
+ * media track). Audio separated from a target video clip ("Séparer l'audio") follows it. Items on
+ * locked tracks are never returned.
+ */
+export function getPlayheadEditTargetIds(
+  project: Project,
+  selectedIds: readonly string[],
+  time: number,
+): string[] {
+  const tracks = project.timeline.tracks.filter((track) => !track.locked);
+  const under = (item: { startTime: number; duration: number }) =>
+    time > item.startTime && time < item.startTime + item.duration;
+  let ids: string[] = [];
+  if (selectedIds.length > 0) {
+    const unlocked = new Set(tracks.map((track) => track.id));
+    const editable = new Set(
+      getTimelineItemRanges(project)
+        .filter((item) => unlocked.has(item.trackId))
+        .map((item) => item.id),
+    );
+    ids = getSplittableTimelineItemIds(project, selectedIds, time).filter((id) => editable.has(id));
+  } else {
+    const host = [...tracks.filter((track) => track.type === "video"), ...tracks]
+      .flatMap((track) => track.clips)
+      .find(under);
+    if (!host) return [];
+    ids = [host.id];
+  }
+  return [...ids, ...getLinkedAudioIds(project, ids)];
+}
+
+/**
+ * Audio that « Séparer l'audio » pulled out of these clips and that still lines up with them.
+ * Split copies clip metadata, so `separatedFromClipId` names the original clip, not each piece;
+ * what ties a piece to its video is the source video (`separatedFromMediaId`, or for audio
+ * separated before that field existed, the media of the original clip, whose id the first split
+ * piece keeps) plus the timing copied from the video clip: same start, length and in/out points.
+ * A clip that merely shares the span (a second camera angle) never pairs.
+ */
+export function getLinkedAudioIds(project: Project, ids: readonly string[]): string[] {
+  const targets = new Set(ids);
+  const all = project.timeline.tracks.flatMap((track) => track.clips);
+  const clips = project.timeline.tracks.flatMap((track) => track.locked ? [] : track.clips);
+  const hosts = clips.filter((clip) => targets.has(clip.id));
+  const same = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  const sourceMediaId = (clip: (typeof all)[number]) => {
+    const { separatedFromMediaId, separatedFromClipId } = clip.metadata ?? {};
+    if (typeof separatedFromMediaId === "string") return separatedFromMediaId;
+    return separatedFromClipId ? all.find((other) => other.id === separatedFromClipId)?.mediaId : undefined;
+  };
+  return clips
+    .filter((clip) => {
+      if (targets.has(clip.id) || !clip.metadata?.separatedFromClipId) return false;
+      const media = sourceMediaId(clip);
+      return media !== undefined && hosts.some((host) => host.mediaId === media &&
+        same(host.startTime, clip.startTime) && same(host.duration, clip.duration) &&
+        same(host.inPoint, clip.inPoint) && same(host.outPoint, clip.outPoint));
+    })
+    .map((clip) => clip.id);
+}
+
+export type PlayheadEdit = "split" | "trimStart" | "trimEnd";
+
+/** Apply one playhead edit to every target as a single undo step. */
+export async function editTimelineAtPlayhead(
+  store: TimelineActionStore & Pick<ProjectState, "beginHistoryGroup" | "endHistoryGroup">,
+  ids: readonly string[],
+  time: number,
+  operation: PlayheadEdit,
+): Promise<boolean> {
+  if (ids.length === 0) return false;
+  store.beginHistoryGroup(operation === "split" ? "Couper à la tête de lecture" : "Raccourcir à la tête de lecture");
+  try {
+    let ok = true;
+    for (const id of ids) {
+      const done = operation === "split"
+        ? await splitTimelineItem(store, id, time)
+        : await trimTimelineItemToPlayhead(store, id, time, operation === "trimStart");
+      ok = done && ok;
+    }
+    return ok;
+  } finally {
+    store.endHistoryGroup();
+  }
+}
+
 export function getTimelineSelectionItems(project: Project): SelectionItem[] {
   return getTimelineItemRanges(project).map(toSelectionItem);
 }

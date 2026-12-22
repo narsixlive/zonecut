@@ -37,8 +37,10 @@
 .editor-touch-move { display: none; }
 .editor-compact .editor-touch-move { display: grid; position: absolute; left: 50%; top: 0; transform: translateX(-50%); height: 44px; width: 44px; z-index: 25; place-items: center; border-radius: 6px; background: rgba(0, 0, 0, .5); color: white; touch-action: none; }
 @media (max-height: 500px) {
-  .editor-compact .editor-workspace { grid-template-rows: minmax(120px, 42%) minmax(0, 1fr) !important; }
-  .editor-compact [data-tour="preview"] > .shrink-0 { display: none; }
+  /* Phones keep their own stage / transport / panel grid (mobile-editor.css): two rows here hid the play bar. */
+  .editor-compact:not(.editor-phone) .editor-workspace { grid-template-rows: minmax(120px, 42%) minmax(0, 1fr) !important; }
+  .editor-compact:not(.editor-phone) [data-tour="preview"] > .shrink-0 { display: none; }
+  .editor-phone .mobile-timeline-hint { display: none; }
 }
 
 @media (max-width: 1100px), (pointer: coarse) {

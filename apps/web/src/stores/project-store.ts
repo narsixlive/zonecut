@@ -44,6 +44,7 @@ import {
   getBuiltInEditingTemplate,
   getBuiltInEditingTemplates,
   getMotionPreset,
+  getSpeedEngine,
   getTrackItems,
   motionEngine,
   normalizeGeneratedShaders,
@@ -4601,3 +4602,13 @@ export const useProjectStore = create<ProjectState>()(
     };
   }),
 );
+
+// Speed data caches each clip's source span and clamps playback to it; a trim, split or reload must move that span
+// with the clip, or the clip freezes on its old last frame in preview and export (Tes soirées v2, 2026-12-02).
+// No identity guard: clip edits can mutate the tracks in place (prev.tracks === state.tracks after a trim, 02/12).
+useProjectStore.subscribe((state) => {
+  const speedEngine = getSpeedEngine();
+  for (const track of state.project.timeline.tracks) {
+    for (const clip of track.clips) speedEngine.syncSpan(clip.id, clip.outPoint - clip.inPoint);
+  }
+});

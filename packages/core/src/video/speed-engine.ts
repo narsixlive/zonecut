@@ -31,6 +31,7 @@ export class SpeedEngine {
   setClipSpeed(clipId: string, speed: number, originalDuration: number): void {
     const clampedSpeed = this.clampSpeed(speed);
     const data = this.getOrCreateSpeedData(clipId, originalDuration);
+    data.originalDuration = originalDuration; // follows trims: a stale shorter span froze the clip's tail
     data.baseSpeed = clampedSpeed;
     this.clipSpeedData.set(clipId, data);
   }
@@ -88,7 +89,7 @@ export class SpeedEngine {
     }
     if (data) {
       data.reverse = reverse;
-    } else {
+      if (originalDuration !== undefined) data.originalDuration = originalDuration;
     }
   }
 
@@ -445,7 +446,15 @@ export class SpeedEngine {
   }
 
   initializeClip(clipId: string, originalDuration: number): void {
-    this.getOrCreateSpeedData(clipId, originalDuration);
+    // The source time is clamped to originalDuration: keep it in step with the clip, or a clip trimmed longer
+    // after the inspector first saw it (or a new clip reusing an id) freezes on its old last frame.
+    this.getOrCreateSpeedData(clipId, originalDuration).originalDuration = originalDuration;
+  }
+
+  /** Keep a known clip's span in step with the timeline (the clamp above freezes a clip on a stale shorter span). */
+  syncSpan(clipId: string, originalDuration: number): void {
+    const data = this.clipSpeedData.get(clipId);
+    if (data) data.originalDuration = originalDuration;
   }
 
   removeClip(clipId: string): void {

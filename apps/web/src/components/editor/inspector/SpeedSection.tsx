@@ -97,7 +97,7 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
         timestamp: Date.now(),
         params: { clipId: audioClip.id, speed },
       });
-      speedEngine.setClipSpeed(audioClip.id, speed, audioClip.duration);
+      speedEngine.setClipSpeed(audioClip.id, speed, audioClip.outPoint - audioClip.inPoint);
     }
   };
 
@@ -117,12 +117,12 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
         timestamp: Date.now(),
         params: { clipId: audioClip.id, reversed },
       });
-      speedEngine.setReverse(audioClip.id, reversed, audioClip.duration);
+      speedEngine.setReverse(audioClip.id, reversed, audioClip.outPoint - audioClip.inPoint);
     }
   };
 
   const handleSpeedPreset = (speed: number) => {
-    speedEngine.setClipSpeed(clip.id, speed, clip.duration);
+    speedEngine.setClipSpeed(clip.id, speed, clip.outPoint - clip.inPoint);
     updateClipDuration(speed);
     setCurrentSpeed(speed);
   };
@@ -130,7 +130,7 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
   const handleCustomSpeed = () => {
     const speed = parseFloat(customSpeed);
     if (!isNaN(speed) && speed >= 0.1 && speed <= 100) {
-      speedEngine.setClipSpeed(clip.id, speed, clip.duration);
+      speedEngine.setClipSpeed(clip.id, speed, clip.outPoint - clip.inPoint);
       updateClipDuration(speed);
       setCurrentSpeed(speed);
     }
@@ -138,7 +138,7 @@ export const SpeedSection: React.FC<SpeedSectionProps> = ({ clip }) => {
 
   const handleToggleReverse = () => {
     const newReversed = !isReversed;
-    speedEngine.setReverse(clip.id, newReversed, clip.duration);
+    speedEngine.setReverse(clip.id, newReversed, clip.outPoint - clip.inPoint);
     updateClipReverse(newReversed);
     setIsReversed(newReversed);
   };

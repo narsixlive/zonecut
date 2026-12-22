@@ -1173,7 +1173,7 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                         </div>
                       </div>
 
-                      {isDesktop && (
+                      {(
                         <div className="col-span-2 border-t border-border pt-4">
                           <Text
                             type="supporting"
@@ -1184,14 +1184,14 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                           >
                             Mode d'export
                           </Text>
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className={`grid gap-2 ${isDesktop ? "grid-cols-3" : "grid-cols-2"}`}>
                             {(
                               [
-                                ["fast", "Rapide", "Matériel, le plus rapide"],
+                                ["fast", "Rapide", isDesktop ? "Matériel, le plus rapide" : "Carte graphique : rapide, qualité réduite"],
                                 [
                                   "balanced",
-                                  "Équilibré",
-                                  "Matériel, bonne qualité + léger",
+                                  isDesktop ? "Équilibré" : "Qualité",
+                                  isDesktop ? "Matériel, bonne qualité + léger" : "Logiciel : débit respecté, plus lent",
                                 ],
                                 [
                                   "smallest",
@@ -1199,7 +1199,10 @@ export const ExportDialog: React.FC<ExportDialogProps> = ({
                                   "Logiciel, fichier le plus petit",
                                 ],
                               ] as const
-                            ).map(([value, label, hint]) => (
+                            )
+                              // The browser encoder has two modes: « smallest » would be « Qualité » under another name.
+                              .filter(([value]) => isDesktop || value !== "smallest")
+                              .map(([value, label, hint]) => (
                               <SelectableCard
                                 key={value}
                                 label={label}

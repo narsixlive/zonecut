@@ -24,6 +24,7 @@ import { graphicsEngine } from "../graphics/graphics-engine";
 import { UpscalingEngine, getUpscalingEngine } from "../video/upscaling";
 import { getMediaEngine } from "../media/mediabunny-engine";
 import { getWavEncoder } from "../wasm/wav";
+import { detectPlatform } from "../device/device-capabilities";
 import type { EncoderBackend, EncoderBackendFactory } from "./encoder-backend";
 import { WebCodecsBackend } from "./webcodecs-backend";
 import { resolveWebCodecsExportLimits } from "./webcodecs-limits";
@@ -264,7 +265,9 @@ export class ExportEngine {
               await mediaEngine.createExportDecoder(
                 mediaItem.id,
                 mediaItem.blob,
-                fullSettings.width,
+                // decode up to 2× the export width (a ceiling): zoomed clips keep source detail (punch-ins ×1.3-1.6).
+                // Phones decode at 1×: three 4K canvases per video would exceed what a mobile tab may use.
+                fullSettings.width * (detectPlatform().isMobile ? 1 : 2),
               );
             } catch {}
           }
@@ -310,7 +313,9 @@ export class ExportEngine {
           // Yield to the browser without invalidating decoder state. Clearing
           // these caches during a sequential export forces fresh seeks and can
           // repeat source frames, which shows up as brief pauses in the file.
-          await new Promise((resolve) => setTimeout(resolve, 2));
+          // MessageChannel, not setTimeout: Chrome clamps timers in a hidden tab to 1/s then 1/min, which turned a 1 min
+          // export into 20 min when the studio tab was in the background (02/12).
+          await new Promise<void>((resolve) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); resolve(); }; c.port2.postMessage(0); });
         }
 
         yield this.createProgress(

@@ -115,7 +115,7 @@ export function getGpuTier(renderer: string): DeviceTier {
   return "low";
 }
 
-function detectPlatform(): DeviceProfile["platform"] {
+export function detectPlatform(): DeviceProfile["platform"] {
   const ua = navigator.userAgent;
 
   let os = "Unknown";

@@ -1,3 +1,4 @@
+import { firstVideoSizeAction } from "../../utils/first-video-placement";
 import { cloneProjectForEdit } from "./clone-project-for-edit";
 import { v4 as uuidv4 } from "uuid";
 import type { StoreApi } from "zustand";
@@ -70,6 +71,12 @@ export function createClipSlice(set: Set, get: Get): ClipSlice {
       const clipStartTime =
         startTime !== undefined ? startTime : calculateTimelineDuration(project);
 
+      // Empty project + first video: may adopt its aspect, in the same undo step as the clip,
+      // applied only once the clip is placed (a failed placement never resizes the project).
+      const sizeAction = firstVideoSizeAction(project, mediaItem);
+      const history = get().actionExecutor.getHistory();
+      if (sizeAction) history.beginGroup("Ajouter la vidéo");
+      try {
       const trackResult = await addTrack(trackType);
       if (!trackResult.success) return trackResult;
 
@@ -96,9 +103,13 @@ export function createClipSlice(set: Set, get: Get): ClipSlice {
       };
       const result = await exec.execute(action, projectCopy);
       if (result.success) {
+        if (sizeAction) await exec.execute(sizeAction, projectCopy);
         set({ project: { ...projectCopy, modifiedAt: Date.now() } });
       }
       return result;
+      } finally {
+        if (sizeAction) history.endGroup();
+      }
     },
 
     separateAudio: async (clipId: string) => {
@@ -208,7 +219,7 @@ export function createClipSlice(set: Set, get: Get): ClipSlice {
                   // Each extracted file contains exactly one audio stream.
                   audioTrackIndex: 0,
                   effects: [], keyframes: [],
-                  metadata: { separatedFromClipId: clipId, sourceAudioTrackIndex: index },
+                  metadata: { separatedFromClipId: clipId, separatedFromMediaId: videoClip.mediaId, sourceAudioTrackIndex: index },
                 },
               },
             }, projectCopy);

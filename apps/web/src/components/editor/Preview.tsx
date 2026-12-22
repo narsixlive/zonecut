@@ -103,11 +103,13 @@ import {
   previewQualityScale,
   PREVIEW_QUALITY_OPTIONS,
 } from "./preview/index";
+import { CanvasTextEditor } from "./preview/CanvasTextEditor";
 import { snapCanvasPosition } from "./preview/canvas-snapping";
 import { captureNativeVideoFrame } from "./preview/video-frame";
 import { resolvePlaybackLoop, resolvePlaybackStart } from "../../utils/playback-loop";
 import { ProcessingOverlay } from "./ProcessingOverlay";
 import { STUDIO_REEL_SAFE_ZONE } from "../../zonescene/studio-scope";
+import { PlayheadCutButton } from "./PlayheadCutButton";
 import { editingFrameDurationMs } from "./editing-frame-rate";
 import {
   getPersonSegmentationEngine,
@@ -1028,6 +1030,8 @@ export const Preview: React.FC = () => {
     useState<InteractionMode>("none");
   const [activeHandle, setActiveHandle] = useState<HandlePosition | null>(null);
   const [lockAspectRatio, setLockAspectRatio] = useState(true);
+  /** The pointer that started the drag: a second finger neither moves nor ends it. */
+  const interactionPointerRef = useRef<number | null>(null);
   const interactionStartRef = useRef<{
     x: number;
     y: number;
@@ -6381,16 +6385,15 @@ export const Preview: React.FC = () => {
     getMediaItem,
   ]);
 
-  const textClipBounds = useMemo(() => {
-    if (!selectedTextClip || !canvasRef.current || !overlayRef.current)
-      return null;
+  const getTextClipBounds = useCallback((clip: TextClip) => {
+    if (!canvasRef.current || !overlayRef.current) return null;
 
     const canvas = canvasRef.current;
     const overlay = overlayRef.current;
     const overlayRect = overlay.getBoundingClientRect();
     const canvasRect = canvas.getBoundingClientRect();
 
-    const { transform, style, text } = selectedTextClip;
+    const { transform, style, text } = clip;
 
     const canvasWidth = settings.width;
     const canvasHeight = settings.height;
@@ -6416,7 +6419,7 @@ export const Preview: React.FC = () => {
     const displayScale = actualWidth / canvasWidth;
 
     const captionMetrics = getTitleEngine()?.measureText(
-      text, style, getCaptionWrapWidth(selectedTextClip, canvasWidth),
+      text, style, getCaptionWrapWidth(clip, canvasWidth),
     );
     const lines = captionMetrics?.lines.map((line) => line.text) ?? text.split("\n");
     const lineHeight = style.fontSize * style.lineHeight;
@@ -6446,7 +6449,14 @@ export const Preview: React.FC = () => {
       displayScale,
       isTextClip: true,
     };
-  }, [selectedTextClip, settings.width, settings.height, canvasSize, getTitleEngine]);
+    // canvasSize: the refs are measured again whenever the preview is resized.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings.width, settings.height, canvasSize, getTitleEngine]);
+
+  const textClipBounds = useMemo(
+    () => (selectedTextClip ? getTextClipBounds(selectedTextClip) : null),
+    [selectedTextClip, getTextClipBounds],
+  );
 
   const selectedShapeClipId = useMemo(() => {
     const shapeClipSelection = selectedItems.find(
@@ -6861,6 +6871,7 @@ export const Preview: React.FC = () => {
       isInteractingRef.current = true;
       setInteractionMode("resize");
       setActiveHandle(handle);
+      interactionPointerRef.current = (e.nativeEvent as PointerEvent).pointerId;
       interactionStartRef.current = {
         x: e.clientX,
         y: e.clientY,
@@ -6893,6 +6904,7 @@ export const Preview: React.FC = () => {
 
       isInteractingRef.current = true;
       setInteractionMode("move");
+      interactionPointerRef.current = (e.nativeEvent as PointerEvent).pointerId;
       interactionStartRef.current = {
         x: e.clientX,
         y: e.clientY,
@@ -6907,19 +6919,54 @@ export const Preview: React.FC = () => {
     [selectedClip, clipAtPlayhead],
   );
 
-  const handleTextClipMouseDown = useCallback(
-    (e: React.MouseEvent) => {
+  /** One drag of a text = one undo step, and the last position is kept (moves are throttled). */
+  const pendingTextRef = useRef<{ id: string; transform: Partial<TextClip["transform"]> } | null>(null);
+  const textDragOpenRef = useRef(false);
+  const beginTextDrag = useCallback(() => {
+    if (textDragOpenRef.current) return;
+    textDragOpenRef.current = true;
+    pendingTextRef.current = null;
+    useProjectStore.getState().beginHistoryGroup("Déplacer le texte");
+  }, []);
+  const finishTextDrag = useCallback(() => {
+    if (!textDragOpenRef.current) return;
+    textDragOpenRef.current = false;
+    const pending = pendingTextRef.current;
+    pendingTextRef.current = null;
+    const store = useProjectStore.getState();
+    if (pending) store.updateTextTransform(pending.id, pending.transform);
+    store.endHistoryGroup();
+  }, []);
+  useEffect(() => finishTextDrag, [finishTextDrag]);
+
+  // Writing on the picture: a click on a text already selected (so a double-click too) opens it.
+  const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const closeTextEditor = useCallback(() => setEditingTextId(null), []);
+  const textPressRef = useRef<{ x: number; y: number; wasSelected: boolean } | null>(null);
+  const handleTextClipClick = useCallback((e: React.MouseEvent, clip: TextClip) => {
+    e.stopPropagation();
+    const press = textPressRef.current;
+    textPressRef.current = null;
+    if (!press?.wasSelected || Math.hypot(e.clientX - press.x, e.clientY - press.y) > 4) return;
+    setEditingTextId(clip.id);
+  }, []);
+
+  const handleTextClipPointerDown = useCallback(
+    (e: React.PointerEvent, clip: TextClip) => {
+      if (e.button !== 0 || !e.isPrimary) return;
       e.stopPropagation();
       e.preventDefault();
 
-      if (!activeTextClip) return;
-
-      const { transform } = activeTextClip;
-
+      textPressRef.current = { x: e.clientX, y: e.clientY, wasSelected: clip.id === selectedTextClipId };
+      select({ type: "text-clip", id: clip.id, trackId: clip.trackId });
+      setEditingTextId(null);
+      const { transform } = clip;
+      beginTextDrag();
       isInteractingRef.current = true;
       setInteractionMode("move");
       setInteractionTargetType("text-clip");
-      interactionTargetIdRef.current = activeTextClip.id;
+      interactionTargetIdRef.current = clip.id;
+      interactionPointerRef.current = (e.nativeEvent as PointerEvent).pointerId;
       interactionStartRef.current = {
         x: e.clientX,
         y: e.clientY,
@@ -6931,7 +6978,7 @@ export const Preview: React.FC = () => {
         },
       };
     },
-    [activeTextClip],
+    [beginTextDrag, select, selectedTextClipId],
   );
 
   const handleTextHandleMouseDown = useCallback(
@@ -6943,11 +6990,13 @@ export const Preview: React.FC = () => {
 
       const { transform } = activeTextClip;
 
+      beginTextDrag();
       isInteractingRef.current = true;
       setInteractionMode("resize");
       setActiveHandle(handle);
       setInteractionTargetType("text-clip");
       interactionTargetIdRef.current = activeTextClip.id;
+      interactionPointerRef.current = (e.nativeEvent as PointerEvent).pointerId;
       interactionStartRef.current = {
         x: e.clientX,
         y: e.clientY,
@@ -6959,7 +7008,7 @@ export const Preview: React.FC = () => {
         },
       };
     },
-    [activeTextClip],
+    [activeTextClip, beginTextDrag],
   );
 
   const handleShapeClipMouseDown = useCallback(
@@ -6975,6 +7024,7 @@ export const Preview: React.FC = () => {
       setInteractionMode("move");
       setInteractionTargetType("shape-clip");
       interactionTargetIdRef.current = activeShapeClip.id;
+      interactionPointerRef.current = (e.nativeEvent as PointerEvent).pointerId;
       interactionStartRef.current = {
         x: e.clientX,
         y: e.clientY,
@@ -7003,6 +7053,7 @@ export const Preview: React.FC = () => {
       setActiveHandle(handle);
       setInteractionTargetType("shape-clip");
       interactionTargetIdRef.current = activeShapeClip.id;
+      interactionPointerRef.current = (e.nativeEvent as PointerEvent).pointerId;
       interactionStartRef.current = {
         x: e.clientX,
         y: e.clientY,
@@ -7045,6 +7096,7 @@ export const Preview: React.FC = () => {
 
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
+      if ((e.nativeEvent as PointerEvent).pointerId !== interactionPointerRef.current) return;
       if (interactionMode === "none" || !interactionStartRef.current) return;
 
       if (
@@ -7098,28 +7150,19 @@ export const Preview: React.FC = () => {
           let newScaleY = startTransform.scaleY;
 
           const scaleDeltaX = deltaX / displayScale / 100;
-          const scaleDeltaY = deltaY / displayScale / 100;
 
           switch (activeHandle) {
             case "e":
             case "se":
             case "ne":
               newScaleX = Math.max(0.1, startTransform.scaleX + scaleDeltaX);
-              if (lockAspectRatio) newScaleY = newScaleX;
+              newScaleY = (startTransform.scaleY * newScaleX) / startTransform.scaleX;
               break;
             case "w":
             case "sw":
             case "nw":
               newScaleX = Math.max(0.1, startTransform.scaleX - scaleDeltaX);
-              if (lockAspectRatio) newScaleY = newScaleX;
-              break;
-            case "s":
-              newScaleY = Math.max(0.1, startTransform.scaleY + scaleDeltaY);
-              if (lockAspectRatio) newScaleX = newScaleY;
-              break;
-            case "n":
-              newScaleY = Math.max(0.1, startTransform.scaleY - scaleDeltaY);
-              if (lockAspectRatio) newScaleX = newScaleY;
+              newScaleY = (startTransform.scaleY * newScaleX) / startTransform.scaleX;
               break;
           }
 
@@ -7129,6 +7172,9 @@ export const Preview: React.FC = () => {
           };
         }
 
+        if (interactionTargetIdRef.current) {
+          pendingTextRef.current = { id: interactionTargetIdRef.current, transform: newTransform };
+        }
         if (!rafIdRef.current) {
           rafIdRef.current = requestAnimationFrame(() => {
             const now = performance.now();
@@ -7425,7 +7471,9 @@ export const Preview: React.FC = () => {
     ],
   );
 
-  const handleMouseUp = useCallback(() => {
+  const handleMouseUp = useCallback((e: React.PointerEvent) => {
+    if (interactionStartRef.current && e.pointerId !== interactionPointerRef.current) return;
+    finishTextDrag();
     let transformCommit: ReturnType<typeof updateClipTransform> | null = null;
     if (pendingTransformRef.current) {
       transformCommit = updateClipTransform(
@@ -7477,7 +7525,9 @@ export const Preview: React.FC = () => {
 
   useEffect(() => {
     if (interactionMode !== "none") {
-      const handleGlobalMouseUp = () => {
+      const handleGlobalMouseUp = (e: PointerEvent) => {
+        if (e.pointerId !== interactionPointerRef.current) return;
+        finishTextDrag();
         let transformCommit: ReturnType<
           typeof updateClipTransform
         > | null = null;
@@ -7511,8 +7561,13 @@ export const Preview: React.FC = () => {
         }
       };
 
-      window.addEventListener("mouseup", handleGlobalMouseUp);
-      return () => window.removeEventListener("mouseup", handleGlobalMouseUp);
+      // Pointer events: mouse, finger and pen alike. A cancelled touch ends the drag too.
+      window.addEventListener("pointerup", handleGlobalMouseUp);
+      window.addEventListener("pointercancel", handleGlobalMouseUp);
+      return () => {
+        window.removeEventListener("pointerup", handleGlobalMouseUp);
+        window.removeEventListener("pointercancel", handleGlobalMouseUp);
+      };
     }
   }, [
     interactionMode,
@@ -7600,6 +7655,24 @@ export const Preview: React.FC = () => {
   const showResizeHandles = !isPlaying && selectedClip && clipBounds;
 
   const showTextClipHandles = !isPlaying && selectedTextClip && textClipBounds;
+
+  const editingText = !isPlaying && editingTextId === selectedTextClipId ? selectedTextClip : null;
+
+  // Texts on screen right now. Automatic captions only once selected on the timeline: a drag moves
+  // one text, and would leave that caption out of line with all the others.
+  const grabbableTexts =
+    isPlaying || cropMode
+      ? []
+      : allTextClips.filter((clip) => {
+          const track = timelineTracks.find((candidate) => candidate.id === clip.trackId);
+          return (
+            !track?.hidden &&
+            !track?.locked &&
+            playheadPosition >= clip.startTime &&
+            playheadPosition < clip.startTime + clip.duration &&
+            (clip.id === selectedTextClipId || typeof clip.metadata?.captionSource !== "string")
+          );
+        });
 
 
   const showShapeClipHandles =
@@ -7692,8 +7765,8 @@ export const Preview: React.FC = () => {
         className={`flex-1 min-h-0 min-w-0 relative flex items-center justify-center bg-bg-1 transition-all duration-300 ${
           isMaximized || isFullscreen ? "p-0" : "p-[18px]"
         } ${zoomLevel > 1 ? "overflow-auto" : ""}`}
-        onMouseMove={interactionMode !== "none" ? handleMouseMove : undefined}
-        onMouseUp={handleMouseUp}
+        onPointerMove={interactionMode !== "none" ? handleMouseMove : undefined}
+        onPointerUp={handleMouseUp}
       >
         <div
           ref={overlayRef}
@@ -7710,6 +7783,8 @@ export const Preview: React.FC = () => {
             maxWidth: "100%",
             maxHeight: "100%",
           }}
+          // A second finger never grabs another handle in the middle of a drag.
+          onPointerDownCapture={(e) => { if (!e.isPrimary) e.stopPropagation(); }}
           onMouseMove={!isPlaying ? handleGraphicsMouseMove : undefined}
           onClick={!isPlaying ? handleGraphicsClick : undefined}
           onMouseLeave={() => setHoveredGraphicClipId(null)}
@@ -7826,7 +7901,7 @@ export const Preview: React.FC = () => {
           {/* Resize/Transform Overlay */}
           {!cropMode && showResizeHandles && clipBounds && (
             <div
-              className="absolute pointer-events-none"
+              className="absolute pointer-events-none touch-none"
               style={{
                 left: clipBounds.x,
                 top: clipBounds.y,
@@ -7839,8 +7914,8 @@ export const Preview: React.FC = () => {
 
               {/* Move handle (center) */}
               <div
-                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-primary/80 rounded-full flex items-center justify-center cursor-move pointer-events-auto hover:bg-primary transition-colors"
-                onMouseDown={handleClipMouseDown}
+                className="absolute z-10 left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-primary/80 rounded-full flex items-center justify-center cursor-move pointer-events-auto hover:bg-primary transition-colors"
+                onPointerDown={handleClipMouseDown}
                 title="Glisser pour déplacer"
               >
                 <Move size={14} className="text-white" />
@@ -7863,45 +7938,77 @@ export const Preview: React.FC = () => {
               {/* Corner resize handles */}
               <div
                 className="absolute -left-2 -top-2 w-4 h-4 bg-white border-2 border-primary rounded-sm cursor-nw-resize pointer-events-auto hover:bg-primary hover:border-white transition-colors"
-                onMouseDown={(e) => handleHandleMouseDown(e, "nw")}
+                onPointerDown={(e) => handleHandleMouseDown(e, "nw")}
               />
               <div
                 className="absolute -right-2 -top-2 w-4 h-4 bg-white border-2 border-primary rounded-sm cursor-ne-resize pointer-events-auto hover:bg-primary hover:border-white transition-colors"
-                onMouseDown={(e) => handleHandleMouseDown(e, "ne")}
+                onPointerDown={(e) => handleHandleMouseDown(e, "ne")}
               />
               <div
                 className="absolute -left-2 -bottom-2 w-4 h-4 bg-white border-2 border-primary rounded-sm cursor-sw-resize pointer-events-auto hover:bg-primary hover:border-white transition-colors"
-                onMouseDown={(e) => handleHandleMouseDown(e, "sw")}
+                onPointerDown={(e) => handleHandleMouseDown(e, "sw")}
               />
               <div
                 className="absolute -right-2 -bottom-2 w-4 h-4 bg-white border-2 border-primary rounded-sm cursor-se-resize pointer-events-auto hover:bg-primary hover:border-white transition-colors"
-                onMouseDown={(e) => handleHandleMouseDown(e, "se")}
+                onPointerDown={(e) => handleHandleMouseDown(e, "se")}
               />
 
               {/* Edge resize handles */}
               <div
                 className="absolute left-1/2 -translate-x-1/2 -top-2 w-6 h-4 bg-white border-2 border-primary rounded-sm cursor-n-resize pointer-events-auto hover:bg-primary hover:border-white transition-colors"
-                onMouseDown={(e) => handleHandleMouseDown(e, "n")}
+                onPointerDown={(e) => handleHandleMouseDown(e, "n")}
               />
               <div
                 className="absolute left-1/2 -translate-x-1/2 -bottom-2 w-6 h-4 bg-white border-2 border-primary rounded-sm cursor-s-resize pointer-events-auto hover:bg-primary hover:border-white transition-colors"
-                onMouseDown={(e) => handleHandleMouseDown(e, "s")}
+                onPointerDown={(e) => handleHandleMouseDown(e, "s")}
               />
               <div
                 className="absolute top-1/2 -translate-y-1/2 -left-2 w-4 h-6 bg-white border-2 border-primary rounded-sm cursor-w-resize pointer-events-auto hover:bg-primary hover:border-white transition-colors"
-                onMouseDown={(e) => handleHandleMouseDown(e, "w")}
+                onPointerDown={(e) => handleHandleMouseDown(e, "w")}
               />
               <div
                 className="absolute top-1/2 -translate-y-1/2 -right-2 w-4 h-6 bg-white border-2 border-primary rounded-sm cursor-e-resize pointer-events-auto hover:bg-primary hover:border-white transition-colors"
-                onMouseDown={(e) => handleHandleMouseDown(e, "e")}
+                onPointerDown={(e) => handleHandleMouseDown(e, "e")}
               />
             </div>
           )}
 
-          {/* Text Clip Resize/Transform Overlay */}
-          {showTextClipHandles && textClipBounds && (
+          {/* Texts: the whole text is the grab area (CapCut). Always mounted under the same key, so
+              the finger that selects a text keeps dragging it. */}
+          {grabbableTexts.map((clip) => {
+            const bounds = getTextClipBounds(clip);
+            if (!bounds) return null;
+            return (
+              <div
+                key={clip.id}
+                data-text-grab={clip.id}
+                title="Glisse pour déplacer, double-clique pour écrire"
+                className="absolute cursor-move touch-none rounded-sm hover:outline hover:outline-1 hover:outline-cyan-500"
+                style={{
+                  left: bounds.x - 8,
+                  top: bounds.y - 8,
+                  width: bounds.width + 16,
+                  height: bounds.height + 16,
+                }}
+                onPointerDown={(e) => handleTextClipPointerDown(e, clip)}
+                onClick={(e) => handleTextClipClick(e, clip)}
+              />
+            );
+          })}
+
+          {editingText && textClipBounds && (
+            <CanvasTextEditor
+              key={editingText.id}
+              clip={editingText}
+              bounds={textClipBounds}
+              onClose={closeTextEditor}
+            />
+          )}
+
+          {/* Text Clip Resize Overlay: corners only, outside the text, so they never cover it */}
+          {showTextClipHandles && !editingText && textClipBounds && (
             <div
-              className="absolute pointer-events-none"
+              className="absolute pointer-events-none touch-none"
               style={{
                 left: textClipBounds.x,
                 top: textClipBounds.y,
@@ -7909,66 +8016,22 @@ export const Preview: React.FC = () => {
                 height: textClipBounds.height,
               }}
             >
-              {/* Selection border - cyan for text clips */}
-              <div className="absolute inset-0 border-2 border-cyan-500 pointer-events-none" />
-
-              {/* Move handle (center) */}
+              <div className="absolute -inset-1 border-2 border-cyan-500 pointer-events-none" />
               <div
-                className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-cyan-500/80 rounded-full flex items-center justify-center cursor-move pointer-events-auto hover:bg-cyan-500 transition-colors"
-                onMouseDown={handleTextClipMouseDown}
-                title="Glisser pour déplacer le texte"
-              >
-                <Move size={14} className="text-white" />
-              </div>
-
-              {/* Aspect ratio lock toggle */}
-              <Button
-                label={lockAspectRatio ? "Déverrouiller le format" : "Verrouiller le format"}
-                variant="ghost"
-                className={`absolute -top-8 left-1/2 -translate-x-1/2 px-2 py-1 text-[10px] rounded pointer-events-auto transition-colors ${
-                  lockAspectRatio
-                    ? "bg-cyan-500 text-white"
-                    : "bg-background-tertiary text-text-secondary border border-border hover:bg-background-elevated"
-                }`}
-                onClick={() => setLockAspectRatio(!lockAspectRatio)}
-              >
-                {lockAspectRatio ? "🔒 Verrouillé" : "🔓 Libre"}
-              </Button>
-
-              {/* Corner resize handles */}
-              <div
-                className="absolute -left-2 -top-2 w-4 h-4 bg-white border-2 border-cyan-500 rounded-sm cursor-nw-resize pointer-events-auto hover:bg-cyan-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleTextHandleMouseDown(e, "nw")}
+                className="absolute -left-4 -top-4 h-4 w-4 rounded-full border-2 border-cyan-500 bg-white cursor-nw-resize pointer-events-auto before:absolute before:-inset-1 pointer-coarse:before:-inset-3.5"
+                onPointerDown={(e) => handleTextHandleMouseDown(e, "nw")}
               />
               <div
-                className="absolute -right-2 -top-2 w-4 h-4 bg-white border-2 border-cyan-500 rounded-sm cursor-ne-resize pointer-events-auto hover:bg-cyan-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleTextHandleMouseDown(e, "ne")}
+                className="absolute -right-4 -top-4 h-4 w-4 rounded-full border-2 border-cyan-500 bg-white cursor-ne-resize pointer-events-auto before:absolute before:-inset-1 pointer-coarse:before:-inset-3.5"
+                onPointerDown={(e) => handleTextHandleMouseDown(e, "ne")}
               />
               <div
-                className="absolute -left-2 -bottom-2 w-4 h-4 bg-white border-2 border-cyan-500 rounded-sm cursor-sw-resize pointer-events-auto hover:bg-cyan-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleTextHandleMouseDown(e, "sw")}
+                className="absolute -left-4 -bottom-4 h-4 w-4 rounded-full border-2 border-cyan-500 bg-white cursor-sw-resize pointer-events-auto before:absolute before:-inset-1 pointer-coarse:before:-inset-3.5"
+                onPointerDown={(e) => handleTextHandleMouseDown(e, "sw")}
               />
               <div
-                className="absolute -right-2 -bottom-2 w-4 h-4 bg-white border-2 border-cyan-500 rounded-sm cursor-se-resize pointer-events-auto hover:bg-cyan-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleTextHandleMouseDown(e, "se")}
-              />
-
-              {/* Edge resize handles */}
-              <div
-                className="absolute left-1/2 -translate-x-1/2 -top-2 w-6 h-4 bg-white border-2 border-cyan-500 rounded-sm cursor-n-resize pointer-events-auto hover:bg-cyan-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleTextHandleMouseDown(e, "n")}
-              />
-              <div
-                className="absolute left-1/2 -translate-x-1/2 -bottom-2 w-6 h-4 bg-white border-2 border-cyan-500 rounded-sm cursor-s-resize pointer-events-auto hover:bg-cyan-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleTextHandleMouseDown(e, "s")}
-              />
-              <div
-                className="absolute top-1/2 -translate-y-1/2 -left-2 w-4 h-6 bg-white border-2 border-cyan-500 rounded-sm cursor-w-resize pointer-events-auto hover:bg-cyan-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleTextHandleMouseDown(e, "w")}
-              />
-              <div
-                className="absolute top-1/2 -translate-y-1/2 -right-2 w-4 h-6 bg-white border-2 border-cyan-500 rounded-sm cursor-e-resize pointer-events-auto hover:bg-cyan-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleTextHandleMouseDown(e, "e")}
+                className="absolute -right-4 -bottom-4 h-4 w-4 rounded-full border-2 border-cyan-500 bg-white cursor-se-resize pointer-events-auto before:absolute before:-inset-1 pointer-coarse:before:-inset-3.5"
+                onPointerDown={(e) => handleTextHandleMouseDown(e, "se")}
               />
             </div>
           )}
@@ -7976,7 +8039,7 @@ export const Preview: React.FC = () => {
           {/* Shape Clip Resize/Transform Overlay */}
           {showShapeClipHandles && shapeClipBounds && (
             <div
-              className="absolute pointer-events-none"
+              className="absolute pointer-events-none touch-none"
               style={{
                 left: shapeClipBounds.x,
                 top: shapeClipBounds.y,
@@ -7991,7 +8054,7 @@ export const Preview: React.FC = () => {
               {/* Move handle (center) */}
               <div
                 className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 bg-green-500/80 rounded-full flex items-center justify-center cursor-move pointer-events-auto hover:bg-green-500 transition-colors"
-                onMouseDown={handleShapeClipMouseDown}
+                onPointerDown={handleShapeClipMouseDown}
                 title="Glisser pour déplacer la forme"
               >
                 <Move size={14} className="text-white" />
@@ -8014,37 +8077,37 @@ export const Preview: React.FC = () => {
               {/* Corner resize handles */}
               <div
                 className="absolute -left-2 -top-2 w-4 h-4 bg-white border-2 border-green-500 rounded-sm cursor-nw-resize pointer-events-auto hover:bg-green-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleShapeHandleMouseDown(e, "nw")}
+                onPointerDown={(e) => handleShapeHandleMouseDown(e, "nw")}
               />
               <div
                 className="absolute -right-2 -top-2 w-4 h-4 bg-white border-2 border-green-500 rounded-sm cursor-ne-resize pointer-events-auto hover:bg-green-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleShapeHandleMouseDown(e, "ne")}
+                onPointerDown={(e) => handleShapeHandleMouseDown(e, "ne")}
               />
               <div
                 className="absolute -left-2 -bottom-2 w-4 h-4 bg-white border-2 border-green-500 rounded-sm cursor-sw-resize pointer-events-auto hover:bg-green-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleShapeHandleMouseDown(e, "sw")}
+                onPointerDown={(e) => handleShapeHandleMouseDown(e, "sw")}
               />
               <div
                 className="absolute -right-2 -bottom-2 w-4 h-4 bg-white border-2 border-green-500 rounded-sm cursor-se-resize pointer-events-auto hover:bg-green-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleShapeHandleMouseDown(e, "se")}
+                onPointerDown={(e) => handleShapeHandleMouseDown(e, "se")}
               />
 
               {/* Edge resize handles */}
               <div
                 className="absolute left-1/2 -translate-x-1/2 -top-2 w-6 h-4 bg-white border-2 border-green-500 rounded-sm cursor-n-resize pointer-events-auto hover:bg-green-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleShapeHandleMouseDown(e, "n")}
+                onPointerDown={(e) => handleShapeHandleMouseDown(e, "n")}
               />
               <div
                 className="absolute left-1/2 -translate-x-1/2 -bottom-2 w-6 h-4 bg-white border-2 border-green-500 rounded-sm cursor-s-resize pointer-events-auto hover:bg-green-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleShapeHandleMouseDown(e, "s")}
+                onPointerDown={(e) => handleShapeHandleMouseDown(e, "s")}
               />
               <div
                 className="absolute top-1/2 -translate-y-1/2 -left-2 w-4 h-6 bg-white border-2 border-green-500 rounded-sm cursor-w-resize pointer-events-auto hover:bg-green-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleShapeHandleMouseDown(e, "w")}
+                onPointerDown={(e) => handleShapeHandleMouseDown(e, "w")}
               />
               <div
                 className="absolute top-1/2 -translate-y-1/2 -right-2 w-4 h-6 bg-white border-2 border-green-500 rounded-sm cursor-e-resize pointer-events-auto hover:bg-green-500 hover:border-white transition-colors"
-                onMouseDown={(e) => handleShapeHandleMouseDown(e, "e")}
+                onPointerDown={(e) => handleShapeHandleMouseDown(e, "e")}
               />
             </div>
           )}
@@ -8052,7 +8115,7 @@ export const Preview: React.FC = () => {
           {/* Subtitle Selection Overlay */}
           {showSubtitleOverlay && subtitleBounds && (
             <div
-              className="absolute pointer-events-none"
+              className="absolute pointer-events-none touch-none"
               style={{
                 left: subtitleBounds.x,
                 top: subtitleBounds.y,
@@ -8169,6 +8232,8 @@ export const Preview: React.FC = () => {
             onClick={handleSkipForward}
             className="w-8 h-8 grid place-items-center rounded-md text-fg-2 hover:bg-hover hover:text-fg transition-colors"
           />
+          {/* CapCut: cut the clip under the playhead, no selection needed. */}
+          <PlayheadCutButton />
         </div>
 
         <div data-preview-tools className="flex gap-1.5 items-center">

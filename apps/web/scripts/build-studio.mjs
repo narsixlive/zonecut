@@ -5,7 +5,7 @@
 //
 // Output: apps/web/dist. Vendored assets land in apps/web/public/{ffmpeg,ort,models} (gitignored).
 // BRAND_NAME (e.g. from the ZoneScene env) labels the « ← Retour » link; never hardcoded here.
-// Set STUDIO_MODEL_CACHE to a folder holding onnx-community/whisper-small/... to skip the download.
+// Set STUDIO_MODEL_CACHE to a folder holding onnx-community/whisper-{small,tiny}/... to skip the download.
 import { execSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFile, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -16,7 +16,8 @@ const WEB = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const ROOT = path.resolve(WEB, "../..");
 const PUBLIC = path.join(WEB, "public");
 
-const MODEL = "onnx-community/whisper-small";
+// small: desktop default; tiny: phone default (workers/whisper-models.ts).
+const MODELS = ["onnx-community/whisper-small", "onnx-community/whisper-tiny"];
 const MODEL_FILES = [
   "config.json",
   "generation_config.json",
@@ -48,7 +49,7 @@ async function vendorOnnxRuntime() {
   );
 }
 
-async function vendorModel() {
+async function vendorModel(MODEL) {
   const cache = process.env.STUDIO_MODEL_CACHE;
   for (const file of MODEL_FILES) {
     const target = path.join(PUBLIC, "models", MODEL, file);
@@ -73,7 +74,7 @@ const modelsUrl = process.env.VITE_STUDIO_MODELS_URL ?? "";
 
 await vendorFfmpeg();
 await vendorOnnxRuntime();
-await vendorModel();
+for (const model of MODELS) await vendorModel(model);
 
 execSync("pnpm build", { cwd: ROOT, stdio: "inherit", env: { ...process.env, VITE_BASE: "/studio/", VITE_BRAND_NAME: process.env.BRAND_NAME ?? "", VITE_STUDIO_MODELS_URL: modelsUrl } });
 

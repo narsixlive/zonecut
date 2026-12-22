@@ -8,6 +8,22 @@ describe("SpeedEngine", () => {
     speedEngine = new SpeedEngine();
   });
 
+  describe("Clip duration changes", () => {
+    it("follows a clip trimmed longer after its first initialization", () => {
+      speedEngine.initializeClip("clip-1", 0.0666);
+      speedEngine.initializeClip("clip-1", 2.3667);
+      expect(speedEngine.getSourceTimeAtPlaybackTime("clip-1", 1)).toBeCloseTo(1);
+    });
+
+    it("never freezes a forward clip on a stale shorter span", () => {
+      speedEngine.setClipSpeed("clip-2", 1, 0.4); // synced while short
+      speedEngine.syncSpan("clip-2", 0.9); // then trimmed longer
+      expect(speedEngine.getSourceTimeAtPlaybackTime("clip-2", 0.8)).toBeCloseTo(0.8);
+      speedEngine.setClipSpeed("clip-2", 1, 1.2);
+      expect(speedEngine.getEffectiveDuration("clip-2")).toBeCloseTo(1.2);
+    });
+  });
+
   describe("Basic Speed Operations", () => {
     it("should return default speed of 1 for uninitialized clips", () => {
       expect(speedEngine.getClipSpeed("unknown-clip")).toBe(1);

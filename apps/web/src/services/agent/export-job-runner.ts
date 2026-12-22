@@ -44,7 +44,7 @@ function videoSettings(
     bitrate: 12000,
     bitrateMode: "vbr",
     quality: 85,
-    keyframeInterval: 2,
+    keyframeInterval: Math.max(1, Math.round(project.settings.frameRate * 2)), // in FRAMES: 2 put a keyframe every 2 frames
   };
 }
 

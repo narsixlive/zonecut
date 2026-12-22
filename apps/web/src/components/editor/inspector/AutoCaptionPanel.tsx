@@ -22,8 +22,9 @@ import { useProjectStore } from "../../../stores/project-store";
 import { useUIStore } from "../../../stores/ui-store";
 import { loadAudioBuffer } from "../../../utils/load-audio-buffer";
 import { audioBufferToWhisperSamples } from "../../../utils/whisper-audio";
+import { isPhoneEditor, usePhoneEditor } from "../../../hooks/usePhoneEditor";
 import {
-  DEFAULT_WHISPER_MODEL,
+  defaultWhisperModel,
   WHISPER_MODELS,
   WHISPER_MODELS_BASE_URL,
   type WhisperModelKey,
@@ -80,8 +81,11 @@ export const AutoCaptionPanel: React.FC<AutoCaptionPanelProps> = ({
   const [progressMessage, setProgressMessage] = useState("");
   const [selectedLanguage, setSelectedLanguage] = useState("fr");
   const [selectedStyle, setSelectedStyle] = useState<string>("default");
-  const [selectedModel] = useState<WhisperModelKey>(
-    DEFAULT_WHISPER_MODEL,
+  const phone = usePhoneEditor();
+  // Same « vous » register as the rest of the panel; a phone is not a computer.
+  const deviceLabel = phone ? "votre appareil" : "votre ordinateur";
+  const [selectedModel, setSelectedModel] = useState<WhisperModelKey>(() =>
+    defaultWhisperModel(isPhoneEditor()),
   );
   const [modelBackends, setModelBackends] = useState<
     Partial<Record<WhisperModelKey, "webgpu" | "wasm">>
@@ -131,7 +135,7 @@ export const AutoCaptionPanel: React.FC<AutoCaptionPanelProps> = ({
           } else if (messageType === "transcription-progress") {
             setWorkerState("ready");
             setProgress(Number(event.data.progress ?? 0));
-            setProgressMessage("Transcription du clip sur votre ordinateur…");
+            setProgressMessage(`Transcription du clip sur ${deviceLabel}…`);
           } else if (messageType === "ready") {
             worker.removeEventListener("message", handleMessage);
             setWorkerState("ready");
@@ -187,7 +191,7 @@ export const AutoCaptionPanel: React.FC<AutoCaptionPanelProps> = ({
         }
       });
     },
-    [selectedLanguage, selectedModel],
+    [selectedLanguage, selectedModel, deviceLabel],
   );
 
   const handlePrepareModel = useCallback(async () => {
@@ -341,11 +345,11 @@ export const AutoCaptionPanel: React.FC<AutoCaptionPanelProps> = ({
     const model = WHISPER_MODELS[selectedModel];
     if (workerState === "ready") {
       const backend = modelBackends[selectedModel];
-      return backend ? "Prêt · sur votre ordinateur" : "Prêt";
+      return backend ? `Prêt · sur ${deviceLabel}` : "Prêt";
     }
     if (workerState === "loading") return progressMessage || "Téléchargement du module…";
     return `${model.downloadSize} · ${model.description}`;
-  }, [modelBackends, progressMessage, selectedModel, workerState]);
+  }, [modelBackends, progressMessage, selectedModel, workerState, deviceLabel]);
 
   return (
     <div className="w-full min-w-0 space-y-3">
@@ -383,8 +387,32 @@ export const AutoCaptionPanel: React.FC<AutoCaptionPanelProps> = ({
             className="w-full justify-center"
           />
         )}
+        {!phone && (
+          <div className="flex items-center justify-between gap-2">
+            <Text type="supporting" color="secondary" className="text-[10px]">Précision</Text>
+            <Selector
+              label="Module de sous-titres"
+              isLabelHidden
+              size="sm"
+              width={132}
+              value={selectedModel}
+              onChange={(value) => {
+                if (value === selectedModel || (value !== "accurate" && value !== "fast")) return;
+                setSelectedModel(value);
+                setWorkerState("idle");
+                setProgress(0);
+                setProgressMessage("");
+              }}
+              isDisabled={isTranscribing || workerState === "loading"}
+              options={[
+                { label: "Précis (300 Mo)", value: "accurate" },
+                { label: "Léger (100 Mo)", value: "fast" },
+              ]}
+            />
+          </div>
+        )}
         <Text type="supporting" color="secondary" className="block text-[9px] leading-relaxed">
-          Téléchargé une seule fois, puis gardé dans ce navigateur. Vos vidéos et votre son ne quittent jamais votre ordinateur.
+          Téléchargé une seule fois, puis gardé dans ce navigateur. Vos vidéos et votre son ne quittent jamais {deviceLabel}.
         </Text>
       </Card>
 

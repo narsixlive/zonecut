@@ -8,6 +8,7 @@ import {
   withUniversalTracksCapability,
 } from "@openreel/core";
 import type { ProjectState } from "../project-store";
+import { firstVideoSizeAction } from "../../utils/first-video-placement";
 import type { ProjectStoreHelpers } from "./store-helpers";
 
 type Get = StoreApi<ProjectState>["getState"];
@@ -93,6 +94,9 @@ export function createTimelineItemSlice(
         return failure("OVERLAP_DETECTED", "The destination interval is occupied");
       }
 
+      // Empty project + first video: may adopt its aspect, in the same undo step. Last, so a
+      // failed track/clip add stops the batch before the project is resized.
+      const sizeAction = firstVideoSizeAction(project, mediaItem);
       const actions: Action[] = [];
       if (placement.createdTrack) {
         actions.push({
@@ -119,6 +123,7 @@ export function createTimelineItemSlice(
           duration,
         },
       });
+      if (sizeAction) actions.push(sizeAction);
       return executePlacement(actions, "Place media");
     },
 

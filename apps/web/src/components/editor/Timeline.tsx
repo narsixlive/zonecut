@@ -47,6 +47,8 @@ import {
 import { useProjectStore } from "../../stores/project-store";
 import { useTimelineStore, ZOOM_PRESETS } from "../../stores/timeline-store";
 import { useCompactEditor } from "../../hooks/useCompactEditor";
+import { usePhoneEditor } from "../../hooks/usePhoneEditor";
+import { usePhoneTimeline } from "./mobile/usePhoneTimeline";
 import { useUIStore } from "../../stores/ui-store";
 import { toast } from "../../stores/notification-store";
 import { useEngineStore } from "../../stores/engine-store";
@@ -56,10 +58,9 @@ import {
   deleteTimelineItem,
   duplicateTimelineItem,
   getTimelineItemRanges,
-  getSplittableTimelineItemIds,
+  getPlayheadEditTargetIds,
   getTimelineMarqueeSelection,
-  splitTimelineItem,
-  trimTimelineItemToPlayhead,
+  editTimelineAtPlayhead,
 } from "../../utils/timeline-item-actions";
 import {
   Playhead,
@@ -98,7 +99,9 @@ const TIMELINE_SCROLLBAR_SIZE = 10;
 
 export const Timeline: React.FC = () => {
   const compact = useCompactEditor();
-  const headerWidth = compact ? 108 : 170;
+  // Phone (CapCut): no track headers, the playhead stays centred and scrolling the strip scrubs.
+  const phone = usePhoneEditor();
+  const headerWidth = phone ? 0 : compact ? 108 : 170;
   const containerRef = useRef<HTMLDivElement>(null);
   const tracksRef = useRef<HTMLDivElement>(null);
   const trackHeadersRef = useRef<HTMLDivElement>(null);
@@ -210,7 +213,7 @@ export const Timeline: React.FC = () => {
     playheadPosition,
     playbackState,
     pixelsPerSecond,
-    scrollX,
+    scrollX: viewportScrollX,
     scrollY,
     viewportWidth,
     setScrollX,
@@ -225,6 +228,12 @@ export const Timeline: React.FC = () => {
     setTrackHeightById,
     getTrackHeight,
   } = useTimelineStore();
+
+  // Phone: half a screen of padding on each side so time 0 and the end can reach the centre.
+  const timelineInset = phone ? viewportWidth / 2 : 0;
+  // Timeline-space offset of the viewport's left edge (pixels from time 0).
+  const scrollX = viewportScrollX - timelineInset;
+  const onPhoneScroll = usePhoneTimeline(phone, tracksRef);
 
   const [showLayersPanel, setShowLayersPanel] = useState(false);
   const [trackLayerQuery, setTrackLayerQuery] = useState("");
@@ -274,9 +283,10 @@ export const Timeline: React.FC = () => {
     () => getSelectedClipIds(),
     [getSelectedClipIds, selectedItems],
   );
+  // Split / trim act on the selection, or on the clip under the playhead when nothing is selected.
   const splittableSelectedClipIds = useMemo(
     () =>
-      getSplittableTimelineItemIds(project, selectedClipIds, playheadPosition),
+      getPlayheadEditTargetIds(project, selectedClipIds, playheadPosition),
     [playheadPosition, project, selectedClipIds],
   );
   const selectedMediaClipIds = useMemo(
@@ -341,8 +351,10 @@ export const Timeline: React.FC = () => {
     for (const clip of [...allTextClips, ...allShapeClips]) {
       maxEnd = Math.max(maxEnd, clip.startTime + clip.duration);
     }
-    return Math.max(maxEnd, 60); // Minimum 60 seconds
-  }, [tracks, allTextClips, allShapeClips]);
+    // Phone: the strip ends with the project, so scrubbing never runs past the last frame; it is
+    // at least as long as playback so the follow is never clamped short of the playhead.
+    return phone ? Math.max(maxEnd, project.timeline.duration || 0) : Math.max(maxEnd, 60); // Minimum 60 seconds
+  }, [tracks, allTextClips, allShapeClips, phone, project.timeline.duration]);
 
   const playheadSnapPoints = useMemo(() => {
     const points = new Set<number>();
@@ -455,7 +467,7 @@ export const Timeline: React.FC = () => {
   }, [setViewportDimensions]);
 
   useEffect(() => {
-    if (playbackState !== "playing") return;
+    if (phone || playbackState !== "playing") return;
     const el = tracksRef.current;
     if (!el) return;
 
@@ -471,7 +483,7 @@ export const Timeline: React.FC = () => {
     if (playheadPixels > followThreshold || playheadPixels < scrollX) {
       el.scrollLeft = Math.max(0, playheadPixels - leftMargin);
     }
-  }, [playheadPosition, playbackState, pixelsPerSecond, scrollX, viewportWidth]);
+  }, [phone, playheadPosition, playbackState, pixelsPerSecond, scrollX, viewportWidth]);
 
   const handleSelectClip = useCallback(
     (clipId: string, addToSelection: boolean) => {
@@ -577,14 +589,7 @@ export const Timeline: React.FC = () => {
   );
 
   const handleSplit = useCallback(async () => {
-    const store = useProjectStore.getState();
-    for (const clipId of splittableSelectedClipIds) {
-      await splitTimelineItem(
-        store,
-        clipId,
-        playheadPosition,
-      );
-    }
+    await editTimelineAtPlayhead(useProjectStore.getState(), splittableSelectedClipIds, playheadPosition, "split");
   }, [playheadPosition, splittableSelectedClipIds]);
 
   const handleDelete = useCallback(async () => {
@@ -616,15 +621,7 @@ export const Timeline: React.FC = () => {
 
   const handleTrimToPlayhead = useCallback(
     async (trimStart: boolean) => {
-      const store = useProjectStore.getState();
-      for (const id of splittableSelectedClipIds) {
-        await trimTimelineItemToPlayhead(
-          store,
-          id,
-          playheadPosition,
-          trimStart,
-        );
-      }
+      await editTimelineAtPlayhead(useProjectStore.getState(), splittableSelectedClipIds, playheadPosition, trimStart ? "trimStart" : "trimEnd");
     },
     [playheadPosition, splittableSelectedClipIds],
   );
@@ -639,7 +636,7 @@ export const Timeline: React.FC = () => {
 
   const handleBoxSelectionStart = useCallback(
     (e: React.MouseEvent) => {
-      if (e.button !== 0) return;
+      if (phone || e.button !== 0) return;
       if ((e.target as HTMLElement).closest(".clip-component")) return;
 
       const rect = tracksRef.current?.getBoundingClientRect();
@@ -658,7 +655,7 @@ export const Timeline: React.FC = () => {
         additive: e.shiftKey || e.metaKey || e.ctrlKey,
       });
     },
-    [scrollX, scrollY],
+    [phone, scrollX, scrollY],
   );
 
   const handleBoxSelectionMove = useCallback(
@@ -969,10 +966,11 @@ export const Timeline: React.FC = () => {
   return (
     <div
       data-tour="timeline"
+      data-phone-timeline={phone || undefined}
       className="h-full bg-tl-bg flex flex-col min-h-0 relative overflow-hidden"
     >
       {/* ── Timeline toolbar (mock: 48px line-icon tools + emerald zoom slider) ── */}
-      <div className="flex items-center h-12 px-4 gap-4 bg-bg-1 border-b border-border shrink-0 relative z-50">
+      <div data-tour="timeline-tools" hidden={phone} className="flex items-center h-12 px-4 gap-4 bg-bg-1 border-b border-border shrink-0 relative z-50">
         <TLTool onClick={undo} disabled={!canUndo()} title="Annuler (⌘Z)">
           <Undo2 size={16} aria-hidden />
         </TLTool>
@@ -1432,14 +1430,14 @@ export const Timeline: React.FC = () => {
         onClick={handleBackgroundClick}
       >
         <div className="flex shrink-0">
-          <div style={{ width: headerWidth, height: 44 }} className="bg-bg-1 border-b border-r border-border shrink-0">
+          <div hidden={phone} style={{ width: headerWidth, height: 44 }} className="bg-bg-1 border-b border-r border-border shrink-0">
             <TimelineRangeActions duration={project.timeline.duration} frameRate={project.settings.frameRate} />
           </div>
           <div className="flex-1 overflow-hidden relative bg-bg-1 border-b border-border">
             <div
               style={{
                 width: `${timelineDuration * pixelsPerSecond}px`,
-                transform: `translateX(-${scrollX}px)`,
+                transform: `translateX(${-scrollX}px)`,
               }}
             >
               <TimeRuler
@@ -1470,6 +1468,7 @@ export const Timeline: React.FC = () => {
         <div className="flex-1 flex overflow-hidden">
           <div
             ref={trackHeadersRef}
+            hidden={phone}
             data-testid="timeline-track-headers-scroll"
             style={{ width: headerWidth }}
             className="bg-bg-1 border-r border-border shrink-0 z-20 overflow-y-auto overflow-x-hidden scrollbar-none overscroll-contain"
@@ -1528,6 +1527,9 @@ export const Timeline: React.FC = () => {
             data-testid="timeline-tracks-scroll"
             className="flex-1 bg-background relative overflow-auto custom-scrollbar"
             onScroll={(e) => {
+              // Phone first: it marks the scrub as started, so the store update from setScrollX
+              // does not make the playhead-follow snap the strip back to the old playhead.
+              onPhoneScroll(e.currentTarget.scrollLeft);
               setScrollX(e.currentTarget.scrollLeft);
               const nextScrollTop = e.currentTarget.scrollTop;
               const headers = trackHeadersRef.current;
@@ -1572,7 +1574,7 @@ export const Timeline: React.FC = () => {
 
               const rect = tracksRef.current?.getBoundingClientRect();
               if (!rect) return;
-              const x = e.clientX - rect.left + (tracksRef.current?.scrollLeft ?? 0);
+              const x = e.clientX - rect.left + (tracksRef.current?.scrollLeft ?? 0) - timelineInset;
               const rawTime = Math.max(0, x / pixelsPerSecond);
 
               const allClips = getTimelineItemRanges(project);
@@ -1646,7 +1648,11 @@ export const Timeline: React.FC = () => {
             }}
           >
             <div
-              style={{ width: `${timelineDuration * pixelsPerSecond}px` }}
+              style={{
+                width: `${timelineDuration * pixelsPerSecond + timelineInset * 2}px`,
+                paddingLeft: timelineInset,
+                paddingRight: timelineInset,
+              }}
               className="min-w-full"
             >
               {visualOrderTracks.map((track) => (
@@ -1685,19 +1691,21 @@ export const Timeline: React.FC = () => {
                 style={{ height: ADD_TRACK_ROW_HEIGHT }}
               />
 
-              <BeatMarkerOverlay
-                pixelsPerSecond={pixelsPerSecond}
-                scrollX={scrollX}
-                viewportWidth={viewportWidth}
-                totalHeight={totalTracksHeight}
-              />
+              <div className="absolute inset-y-0 right-0 pointer-events-none" style={{ left: timelineInset }}>
+                <BeatMarkerOverlay
+                  pixelsPerSecond={pixelsPerSecond}
+                  scrollX={scrollX}
+                  viewportWidth={viewportWidth}
+                  totalHeight={totalTracksHeight}
+                />
+              </div>
 
               {project.timeline.markers.map((marker) => (
                 <MarkerIndicator
                   key={marker.id}
                   marker={marker}
                   pixelsPerSecond={pixelsPerSecond}
-                  scrollX={scrollX}
+                  scrollX={phone ? -timelineInset : scrollX}
                   onSeek={(time) => {
                     const bridge = getPlaybackBridge();
                     bridge.scrubTo(time);
@@ -1710,7 +1718,7 @@ export const Timeline: React.FC = () => {
               {snapIndicatorTime !== null && (
                 <div
                   className="absolute top-0 bottom-0 w-px bg-yellow-400 z-30 pointer-events-none"
-                  style={{ left: `${snapIndicatorTime * pixelsPerSecond}px` }}
+                  style={{ left: `${snapIndicatorTime * pixelsPerSecond + timelineInset}px` }}
                 >
                   <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-yellow-400 rounded-full" />
                 </div>
@@ -1739,13 +1747,20 @@ export const Timeline: React.FC = () => {
           </div>
         </div>
 
-        <Playhead
-          position={playheadPosition}
-          pixelsPerSecond={pixelsPerSecond}
-          scrollX={scrollX}
-          headerOffset={headerWidth}
-        />
+        {phone ? (
+          <div className="mobile-timeline-playhead" aria-hidden="true"><span /></div>
+        ) : (
+          <Playhead
+            position={playheadPosition}
+            pixelsPerSecond={pixelsPerSecond}
+            scrollX={scrollX}
+            headerOffset={headerWidth}
+          />
+        )}
       </div>
+      {phone && totalTracksHeight > 0 && selectedClipIds.length === 0 && (
+        <p className="mobile-timeline-hint">Touche un clip pour le modifier · pince pour zoomer</p>
+      )}
     </div>
   );
 };

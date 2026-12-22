@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ensureProjectFonts } from "./project-fonts";
+import { isPhoneEditor } from "../hooks/usePhoneEditor";
 import {
   getExportEngine,
   type VideoExportSettings,
@@ -247,6 +248,24 @@ async function createOpfsDownloadWritable(
   } as unknown as FileSystemWritableFileStream;
 }
 
+/**
+ * Whether a « download » export can stream to a temporary file (OPFS + `createWritable`) instead
+ * of being held in memory, where it is capped at 128 MiB. Often false on iOS Safari.
+ */
+export function canStreamDownloadToDisk(): boolean {
+  const storage = typeof navigator === "undefined" ? undefined : navigator.storage as (StorageManager & { getDirectory?: unknown }) | undefined;
+  return typeof storage?.getDirectory === "function" &&
+    typeof FileSystemFileHandle !== "undefined" &&
+    typeof (FileSystemFileHandle.prototype as OpfsWriteHandle).createWritable === "function";
+}
+
+function memoryLimitMessage(): string {
+  const phone = typeof window !== "undefined" && typeof window.matchMedia === "function" && isPhoneEditor();
+  return phone
+    ? "Vidéo trop lourde pour ce téléphone : choisis 720p ou raccourcis la vidéo."
+    : "Vidéo trop lourde pour un export en mémoire : choisis un emplacement de fichier ou autorise le stockage du navigateur, puis réessaie.";
+}
+
 function createBufferedDownloadWritable(
   filename: string,
   mime: string,
@@ -260,7 +279,7 @@ function createBufferedDownloadWritable(
     if (!Number.isSafeInteger(value) || value < 0) throw new Error("Invalid export file position");
   };
   const grow = (needed: number) => {
-    if (needed > 128 * 1024 * 1024) throw new Error("This export is too large for an in-memory download. Choose a file location or enable browser storage and try again.");
+    if (needed > 128 * 1024 * 1024) throw new Error(memoryLimitMessage());
     if (needed <= buffer.length) return;
     const next = new Uint8Array(Math.max(needed, buffer.length * 2));
     next.set(buffer.subarray(0, length));

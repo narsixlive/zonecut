@@ -628,7 +628,7 @@ describe("ExportEngine", () => {
 
     it("decodes the original video blob for export", async () => {
       expect(await drainVideoExport()).toMatchObject({ success: true });
-      expect(mockMediaEngine.createExportDecoder).toHaveBeenCalledWith("media-1", expect.any(Blob), 640);
+      expect(mockMediaEngine.createExportDecoder).toHaveBeenCalledWith("media-1", expect.any(Blob), 1280); // a ceiling at 2× the export width
     });
 
     it("renders export audio at the selected sample rate and channel count", async () => {
@@ -648,19 +648,22 @@ describe("ExportEngine", () => {
       expect(await drainVideoExport()).toMatchObject({ success: true });
     });
 
-    it("prefers hardware WebCodecs for the default browser backend", async () => {
+    it("prefers software WebCodecs by default (hardware H.264 ignored the bitrate) and hardware in fast mode", async () => {
       mockGetFirstEncodableVideoCodec.mockImplementation(async (codecs) => codecs[0]);
 
       await drainVideoExport();
 
       expect(mockGetFirstEncodableVideoCodec).toHaveBeenCalledWith(
         ["avc"],
-        expect.objectContaining({ hardwareAcceleration: "prefer-hardware" }),
+        expect.objectContaining({ hardwareAcceleration: "prefer-software" }),
       );
       expect(mockVideoSourceConfigs[0]).toMatchObject({
         codec: "avc",
-        hardwareAcceleration: "prefer-hardware",
+        hardwareAcceleration: "prefer-software",
       });
+
+      await drainVideoExport({ ...DEFAULT_VIDEO_SETTINGS, encodeMode: "fast" });
+      expect(mockVideoSourceConfigs.at(-1)).toMatchObject({ codec: "avc", hardwareAcceleration: "prefer-hardware" });
     });
 
     it("keeps decoder caches warm while throttling browser exports", async () => {
@@ -683,7 +686,7 @@ describe("ExportEngine", () => {
         options.hardwareAcceleration === "prefer-hardware" ? null : "avc",
       );
 
-      await drainVideoExport();
+      await drainVideoExport({ ...DEFAULT_VIDEO_SETTINGS, encodeMode: "fast" });
 
       expect(mockGetFirstEncodableVideoCodec).toHaveBeenNthCalledWith(
         2,
@@ -714,7 +717,7 @@ describe("ExportEngine", () => {
 
       expect(mockGetFirstEncodableVideoCodec).toHaveBeenCalledWith(
         ["hevc"],
-        expect.objectContaining({ hardwareAcceleration: "prefer-hardware" }),
+        expect.objectContaining({ hardwareAcceleration: "prefer-software" }),
       );
       expect(mockVideoSourceConfigs[0]).toMatchObject({
         codec: "hevc",
@@ -724,7 +727,7 @@ describe("ExportEngine", () => {
     it("validates the hardware hint and retries the same codec without it", async () => {
       mockGetFirstEncodableVideoCodec.mockResolvedValue("avc");
       mockCanEncodeVideo.mockImplementation(async (_codec, config) => config.hardwareAcceleration !== "prefer-hardware");
-      expect(await drainVideoExport()).toMatchObject({ success: true });
+      expect(await drainVideoExport({ ...DEFAULT_VIDEO_SETTINGS, encodeMode: "fast" })).toMatchObject({ success: true });
       expect(mockCanEncodeVideo).toHaveBeenCalledWith("avc", expect.objectContaining({ hardwareAcceleration: "prefer-hardware", bitrateMode: "constant" }));
       expect(mockVideoSourceConfigs[0]).toMatchObject({ codec: "avc", hardwareAcceleration: "no-preference", bitrateMode: "constant" });
     });

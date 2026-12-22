@@ -30,7 +30,7 @@ export class WebCodecsBackend implements EncoderBackend {
   readonly audioBeforeVideo = true;
 
   private readonly mediabunny: MediaBunnyModule;
-  private readonly hardwareAcceleration: HardwarePreference;
+  private readonly hardwareAcceleration: HardwarePreference | undefined;
   private readonly videoCodecPreference?: VideoCodecName[];
   private output: OutputInstance | null = null;
   private videoSource: VideoSampleSourceInstance | null = null;
@@ -47,7 +47,8 @@ export class WebCodecsBackend implements EncoderBackend {
 
   constructor(mediabunny: MediaBunnyModule, options?: WebCodecsBackendOptions) {
     this.mediabunny = mediabunny;
-    this.hardwareAcceleration = options?.hardwareAcceleration ?? "prefer-hardware";
+    // No explicit choice: decided per export from settings.encodeMode (see start()).
+    this.hardwareAcceleration = options?.hardwareAcceleration;
     this.videoCodecPreference = options?.videoCodecs;
     this.requiresWebCodecsClamping = options?.clampResolution ?? true;
   }
@@ -125,10 +126,12 @@ export class WebCodecsBackend implements EncoderBackend {
     );
     const videoCodecCandidates = preferredVideoCodecs;
     const targetVideoBitrate = settings.bitrate ? settings.bitrate * 1000 : QUALITY_MEDIUM;
+    // Hardware H.264 through Chrome on Windows (RTX 4060, 2026-12-02) ignores the bitrate (~4 Mb/s whatever is asked,
+    // VBR or CBR): smeared skin in motion. Software honours it, so it is the default; « fast » keeps the hardware.
+    const preference: HardwarePreference =
+      this.hardwareAcceleration ?? (settings.encodeMode === "fast" ? "prefer-hardware" : "prefer-software");
     const hardwarePreferences: HardwarePreference[] =
-      this.hardwareAcceleration === "no-preference"
-        ? ["no-preference"]
-        : [this.hardwareAcceleration, "no-preference"];
+      preference === "no-preference" ? ["no-preference"] : [preference, "no-preference"];
     let selectedHardwareAcceleration: HardwarePreference = "no-preference";
     let videoCodec: VideoCodecName | null = null;
 

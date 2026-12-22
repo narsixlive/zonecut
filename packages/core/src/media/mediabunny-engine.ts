@@ -111,7 +111,9 @@ export class ExportFrameDecoder {
     }
 
     const sinkOptions: Record<string, unknown> = { poolSize: 2 };
-    if (this.width) {
+    // `width` is a ceiling, never an upscale: a source sharper than the export keeps its pixels so punch-ins and crops
+    // (scale > 1 on the canvas) sample real detail instead of a frame already shrunk to the export width.
+    if (this.width && this.width < videoTrack.displayWidth) {
       const aspectRatio = videoTrack.displayHeight / videoTrack.displayWidth;
       sinkOptions.width = this.width;
       sinkOptions.height = Math.round(this.width * aspectRatio);

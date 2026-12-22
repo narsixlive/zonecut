@@ -11,31 +11,30 @@ export function supportsBrowserEditing(): boolean {
   }
 }
 
-/** Phones and tablets: never tested for ZoneScene (owner, 2026-11-04) and the caption model
- * (~300 MB) plus video can exceed a mobile tab's memory. */
-export function isPhoneOrTablet(): boolean {
-  const ua = navigator.userAgent;
-  const iPadOS = navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
-  return /Android|iPhone|iPad|iPod|Mobile/i.test(ua) || iPadOS;
+/** Phone or tablet browser (iPadOS may send a desktop Mac UA, so touch points count too). */
+export function isMobileBrowser(
+  device: Pick<Navigator, "userAgent" | "maxTouchPoints"> & { userAgentData?: { mobile?: boolean } } = navigator,
+): boolean {
+  return device.userAgentData?.mobile === true ||
+    /Android|iPhone|iPad|iPod|Mobile|IEMobile|Opera Mini|Silk\//i.test(device.userAgent) ||
+    (/Macintosh/i.test(device.userAgent) && device.maxTouchPoints > 1);
 }
 
-/** Desktop only: gate phones/tablets and browsers missing the required APIs. */
+/** Gate browsers missing the APIs the editor needs. Phones and tablets are allowed (phone layout). */
 export function MobileBlocker() {
-  const [reason, setReason] = useState<"phone" | "browser" | null>(null);
+  const [blocked, setBlocked] = useState(false);
   useEffect(() => {
-    setReason(isPhoneOrTablet() ? "phone" : supportsBrowserEditing() ? null : "browser");
+    setBlocked(!supportsBrowserEditing());
   }, []);
-  if (!reason) return null;
+  if (!blocked) return null;
   return (
     <div role="alert" className="fixed inset-0 z-[9999] bg-background flex items-center justify-center p-6">
       <div className="max-w-md text-center space-y-4">
         <Text type="body" weight="bold" display="block">
-          {reason === "phone" ? "Le studio s'utilise sur ordinateur" : "Votre navigateur doit être mis à jour"}
+          Votre navigateur doit être mis à jour
         </Text>
         <Text type="supporting" display="block">
-          {reason === "phone"
-            ? "Ouvrez cette page sur un ordinateur, avec Chrome ou Edge."
-            : "Le studio a besoin d'un navigateur récent. Ouvrez cette page avec Chrome ou Edge à jour."}
+          Le studio a besoin d'un navigateur récent. Ouvrez cette page avec Chrome, Edge ou Safari à jour.
         </Text>
       </div>
     </div>

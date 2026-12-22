@@ -14,7 +14,7 @@ import {
   duplicateTimelineItem,
   getTimelineItemKind,
   getTimelineItemRanges,
-  getSplittableTimelineItemIds,
+  getPlayheadEditTargetIds,
   getTimelineSelectionItem,
   getTimelineSelectionItems,
   splitTimelineItem,
@@ -111,8 +111,13 @@ export function useKeyboardShortcuts() {
     };
     const editAtPlayhead = (trimStart?: boolean) => {
       const time = useTimelineStore.getState().playheadPosition;
-      const ids = getSplittableTimelineItemIds(useProjectStore.getState().project, editableIds(), time);
-      if (!ids.length) return;
+      // The selection under the playhead; with nothing selected, the clip under it (CapCut).
+      const selected = useUIStore.getState().getSelectedClipIds();
+      const ids = getPlayheadEditTargetIds(useProjectStore.getState().project, selected, time);
+      if (!ids.length) {
+        if (selected.length) toast.info("Rien à couper ici", "Place la tête de lecture sur le clip sélectionné.");
+        return;
+      }
       void runEdit(trimStart === undefined ? "Scinder les clips" : "Raccourcir les clips", async () => {
         for (const id of ids) {
           const store = useProjectStore.getState();

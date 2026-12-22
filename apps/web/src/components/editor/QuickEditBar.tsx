@@ -7,7 +7,7 @@ import { useUIStore } from "../../stores/ui-store";
 import { useTimelineStore } from "../../stores/timeline-store";
 import { useInspectorNavigationStore } from "../../stores/inspector-navigation-store";
 import { toast } from "../../stores/notification-store";
-import { splitTimelineItem, trimTimelineItemToPlayhead } from "../../utils/timeline-item-actions";
+import { editTimelineAtPlayhead, getPlayheadEditTargetIds } from "../../utils/timeline-item-actions";
 import { canQuickEditAtPlayhead } from "./quick-edit";
 
 interface QuickEditBarProps {
@@ -58,9 +58,9 @@ export const QuickEditBar: React.FC<QuickEditBarProps> = ({
     timeline.pause();
     store.beginHistoryGroup(label);
     try {
-      const success = operation === "split"
-        ? await splitTimelineItem(store, clipId, time)
-        : await trimTimelineItemToPlayhead(store, clipId, time, operation === "trimStart");
+      // Same targets as the scissors / S key: this clip plus its separated audio.
+      const success = await editTimelineAtPlayhead(
+        store, getPlayheadEditTargetIds(store.project, [clipId], time), time, operation);
       if (!success) throw new Error("Impossible d'appliquer la modification. Essaie de déplacer la tête de lecture dans le clip.");
     } catch (error) {
       toast.error(`${label} impossible`, error instanceof Error ? error.message : "Réessaie.");
