@@ -1,5 +1,6 @@
 import React, { useCallback, useState, useEffect, useMemo } from "react";
 import { STUDIO_BACK_LABEL, STUDIO_BACK_URL, STUDIO_FULL } from "../../zonescene/studio-scope";
+import { ClaudeButton } from "../../zonescene/claude/ClaudeButton";
 import {
   X,
   Settings,
@@ -440,6 +441,7 @@ export const Toolbar: React.FC = () => {
       </div>
 
       {/* ─── Right: tutorial + export ─────────────────────────── */}
+      <ClaudeButton />
       <button
         type="button"
         onClick={startTour}

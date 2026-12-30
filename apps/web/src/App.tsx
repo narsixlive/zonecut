@@ -11,6 +11,7 @@ import { useKieAIPoller } from "./hooks/useKieAIPoller";
 import { SOCIAL_MEDIA_PRESETS, type SocialMediaCategory } from "@openreel/core";
 import { ToolcraftText as Text } from "@openreel/ui";
 import { STUDIO_DEFAULT_SIZE } from "./zonescene/studio-scope";
+import { start as startClaudeLine } from "./zonescene/claude/connection";
 
 const EditorInterface = lazy(() =>
   import("./components/editor/EditorInterface").then((m) => ({
@@ -55,6 +56,8 @@ function App() {
   const { route, params, navigate, parsedDimensions, fps } = useRouter();
   const hasHandledInitialRoute = useRef(false);
   useKieAIPoller();
+  // From the welcome page on: the band's Claude can open a project itself.
+  useEffect(() => void startClaudeLine(), []);
   const showWelcome =
     ["welcome", "templates", "recent"].includes(route) && !skipWelcomeScreen;
   const isSharePage = route === "share" && params.shareId;
@@ -177,7 +180,8 @@ function App() {
         {(hasOpenedScriptView || activeModal === "scriptView") && <ScriptViewDialog isOpen={activeModal === "scriptView"} onClose={closeModal} />}
         {activeModal === "search" && <SearchModal isOpen onClose={closeModal} />}
       </Suspense>
-      {showDialog && availableSaves.length > 0 && (
+      {/* A project opened meanwhile (by the band's Claude) is the answer: no window over it. */}
+      {showDialog && !(hasOpenProject && !isRecovering) && availableSaves.length > 0 && (
         <RecoveryDialog
           saves={availableSaves}
           onRecover={async (saveId) => {

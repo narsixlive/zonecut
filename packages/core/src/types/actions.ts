@@ -176,7 +176,8 @@ export type ClipAction =
       type: "clip/trim";
       params: { clipId: string; inPoint?: number; outPoint?: number };
     }
-  | { type: "clip/split"; params: { clipId: string; time: number } }
+  /** newClipId: the second part's id, so that a redo makes the same clip again (later actions name it). */
+  | { type: "clip/split"; params: { clipId: string; time: number; newClipId?: string } }
   | { type: "clip/rippleDelete"; params: { clipId: string } }
   | {
       type: "clip/setBlendMode";

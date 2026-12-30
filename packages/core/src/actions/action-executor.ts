@@ -960,7 +960,7 @@ export class ActionExecutor {
       }
 
       case "clip/split": {
-        const params = action.params as { clipId: string; time: number };
+        const params = action.params as { clipId: string; time: number; newClipId?: string };
         const clip = this.findClip(timeline, params.clipId);
         if (clip) {
           const splitTime = params.time;
@@ -974,7 +974,7 @@ export class ActionExecutor {
 
           const clip2 = {
             ...clip,
-            id: crypto.randomUUID(),
+            id: params.newClipId ?? crypto.randomUUID(),
             startTime: splitTime,
             duration: clip.duration - splitOffset,
             inPoint: clip.inPoint + splitOffset,
