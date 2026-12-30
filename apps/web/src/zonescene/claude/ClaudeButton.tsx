@@ -47,7 +47,7 @@ function Conditions({ terms }: { terms: ClaudeTerms }) {
 const primary = "h-10 rounded-[8px] bg-accent px-4 text-[13px] font-semibold text-white disabled:opacity-50";
 const quiet = "h-10 rounded-[8px] border border-border-strong bg-bg-2 px-4 text-[13px] font-semibold text-fg hover:bg-hover disabled:opacity-50";
 
-/** « Brancher mon Claude »: the band's own Claude edits in this tab. Hidden outside the host. */
+/** « Brancher mon IA » (owner 2026-12-30): the band's own Claude, or another MCP client, edits in this tab. Hidden outside the host. */
 export function ClaudeButton() {
   const { state, busy, terms } = useClaudeLine();
   const [accepted, setAccepted] = useState(false);
@@ -63,14 +63,14 @@ export function ClaudeButton() {
     setWaiting(true);
     try { await job(); } catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setWaiting(false); }
   };
-  const label = state === "off" ? "Brancher mon Claude" : busy > 0 ? "Claude travaille…" : state === "on" ? "Claude branché" : state === "elsewhere" ? "Claude est sur un autre onglet" : "Connexion…";
+  const label = state === "off" ? "Brancher mon IA" : busy > 0 ? "Ton IA travaille…" : state === "on" ? "IA branchée" : state === "elsewhere" ? "Ton IA est sur un autre onglet" : "Connexion…";
 
   // A first key, or a new one: the same words are read and accepted each time a key is made.
   const asking = !made && terms !== null && (state === "off" || renewing);
 
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} title="Fais monter ta vidéo par ton Claude"
+      <button type="button" onClick={() => setOpen(true)} title="Fais monter ta vidéo par ton IA"
         className="flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-[8px] border border-border-strong bg-bg-2 px-3 text-[13px] font-semibold text-fg hover:bg-hover">
         <Sparkles size={16} aria-hidden className={busy > 0 ? "animate-pulse text-primary" : state === "on" ? "text-primary" : undefined} />
         <span className="hidden lg:inline" aria-live="polite">{label}</span>
@@ -78,7 +78,7 @@ export function ClaudeButton() {
       {/* The key is shown once: leaving forgets it. */}
       <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) { setMade(null); setAccepted(false); setRenewing(false); } }}>
         <DialogContent aria-describedby={undefined} className="max-h-[90vh] overflow-y-auto">
-          <DialogTitle>{asking ? "Fais monter ta vidéo par ton Claude" : made ? "Branche ton Claude" : label}</DialogTitle>
+          <DialogTitle>{asking ? "Fais monter ta vidéo par ton IA" : made ? "Branche ton IA" : label}</DialogTitle>
           <div className="min-w-0 space-y-4 text-[13px] leading-relaxed text-fg-2">
             {made ? (
               <>
@@ -95,7 +95,7 @@ export function ClaudeButton() {
               </>
             ) : asking ? (
               <>
-                {terms.paragraphs.map((p) => <p key={p}>{p}</p>)}
+                {terms.paragraphs.map((p, i) => <p key={p} className={i === 0 ? "font-semibold text-fg" : undefined}>{p}</p>)}
                 <Conditions terms={terms} />
                 <label className="flex cursor-pointer items-start gap-2 text-fg">
                   <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0 accent-accent" />
@@ -103,10 +103,10 @@ export function ClaudeButton() {
                 </label>
               </>
             ) : state === "elsewhere" ? (
-              <p>Claude travaille dans le dernier studio ouvert.</p>
+              <p>Ton IA travaille dans le dernier studio ouvert.</p>
             ) : (
               <>
-                <p>Laisse cet onglet ouvert et parle à ton Claude. Tu as perdu la clé ? Fais-en une nouvelle : l'ancienne ne marchera plus.</p>
+                <p>Laisse cet onglet ouvert et parle à ton IA. Tu as perdu la clé ? Fais-en une nouvelle : l'ancienne ne marchera plus.</p>
                 {terms && <Conditions terms={terms} />}
               </>
             )}
@@ -118,7 +118,7 @@ export function ClaudeButton() {
                 <button type="button" className={primary} disabled={waiting || !accepted} onClick={() => void run(async () => setMade(await createKey(terms.version)))}>Créer ma clé</button>
               ) : (
                 <>
-                  <button type="button" className={quiet} disabled={waiting} onClick={() => void run(removeKey)}>Débrancher Claude</button>
+                  <button type="button" className={quiet} disabled={waiting} onClick={() => void run(removeKey)}>Débrancher mon IA</button>
                   {state === "elsewhere"
                     ? <button type="button" className={primary} onClick={() => void start()}>Le faire travailler ici</button>
                     : <button type="button" className={quiet} disabled={waiting} onClick={() => setRenewing(true)}>Nouvelle clé</button>}

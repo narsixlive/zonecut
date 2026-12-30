@@ -12,6 +12,7 @@ import { MOBILE_CLIP_TOOLS, MOBILE_MAIN_TOOLS, type MobileToolId } from "./mobil
 // Adapted from OpenReel upstream (components/editor/mobile/MobileEditorTools.tsx +
 // MobileToolDock.tsx, 38c7e26c): French, studio scope only, no tool search sheet / AI /
 // replace-source dialog; edits go through this fork's timeline helpers.
+export const MOBILE_ADD_INPUT_ID = "mobile-add-media";
 export type PhonePanel = "timeline" | "media" | "inspector";
 
 /** Phone files picked after the first video: append to the main video track (CapCut « + »). */
@@ -30,7 +31,9 @@ async function appendToTimeline(mediaIds: readonly string[]) {
   }
 }
 
-export function MobileEditorTools({ onPanel, onCaptions }: {
+export function MobileEditorTools({ hidden, onPanel, onCaptions }: {
+  /** A panel is open: its own bar leads back, the dock gives it the room. */
+  hidden?: boolean;
   onPanel: (panel: PhonePanel) => void;
   onCaptions: () => void;
 }) {
@@ -95,8 +98,19 @@ export function MobileEditorTools({ onPanel, onCaptions }: {
       case "inspector": onPanel("inspector"); return;
       case "delete":
         void run("Supprimer", async () => {
+          // A video clip closes its gap (CapCut): a hole would be black seconds in the export. Not when
+          // a title, a caption or a sound comes later: they would lose their place.
           for (const itemId of editableIds) {
-            await deleteTimelineItem(useProjectStore.getState(), itemId);
+            const current = useProjectStore.getState();
+            const { timeline } = current.project;
+            const clip = timeline.tracks.filter((track) => track.type === "video")
+              .flatMap((track) => track.clips).find((item) => item.id === itemId);
+            const othersFollow = clip && (
+              getTimelineItemRanges(current.project).some((item) =>
+                item.startTime >= clip.startTime && item.id !== itemId && !(item.kind === "media" && item.trackId === clip.trackId)) ||
+              timeline.subtitles.some((subtitle) => subtitle.startTime >= clip.startTime));
+            if (clip && !othersFollow) await current.rippleDeleteClip(itemId);
+            else await deleteTimelineItem(current, itemId);
           }
           useUIStore.getState().clearSelection();
         });
@@ -126,7 +140,7 @@ export function MobileEditorTools({ onPanel, onCaptions }: {
 
   const tools = title ? MOBILE_CLIP_TOOLS : MOBILE_MAIN_TOOLS;
   return (
-    <div className="mobile-tool-dock">
+    <div className="mobile-tool-dock" hidden={hidden}>
       {title && (
         <div className="mobile-clip-heading">
           <button type="button" aria-label="Retour aux outils" onClick={() => useUIStore.getState().clearSelection()}>
@@ -147,7 +161,7 @@ export function MobileEditorTools({ onPanel, onCaptions }: {
           </button>
         ))}
       </nav>
-      <input ref={fileInput} type="file" accept="video/*,audio/*,image/*" multiple hidden aria-label="Ajouter des médias"
+      <input ref={fileInput} id={MOBILE_ADD_INPUT_ID} type="file" accept="video/*,audio/*,image/*" multiple hidden aria-label="Ajouter des médias"
         onChange={(event) => { const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = ""; void importFiles(files); }} />
     </div>
   );

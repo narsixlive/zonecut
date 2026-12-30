@@ -191,21 +191,21 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-background overflow-y-auto sm:overflow-hidden">
+    <div className="fixed inset-0 z-50 bg-background overflow-y-auto [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:overflow-hidden">
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,rgba(76,127,255,0.14),transparent_60%)]" />
       <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_bottom_right,rgba(4,5,7,0.6),transparent_50%)]" />
 
       <a
         href={STUDIO_BACK_URL}
-        className="absolute left-6 top-6 z-10 rounded-md px-3 py-1.5 text-xs text-text-muted hover:text-text-primary"
+        className="absolute left-6 top-6 z-10 rounded-md px-3 py-1.5 text-xs [@media(pointer:coarse)]:left-3 [@media(pointer:coarse)]:top-3 [@media(pointer:coarse)]:py-3.5 [@media(pointer:coarse)]:text-sm text-text-muted hover:text-text-primary"
       >
         {STUDIO_BACK_LABEL}
       </a>
 
-      <div className="relative min-h-full flex flex-col items-center justify-center px-6 pt-16 sm:h-full sm:pt-0">
+      <div className="relative min-h-full flex flex-col items-center justify-center px-6 pt-16 [@media(max-height:500px)]:pt-4 [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:h-full [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:pt-0">
         <div className="w-full max-w-3xl">
-          <div className="flex flex-col items-center text-center mb-12">
-            <div className="flex items-center gap-3 mb-6">
+          <div className="flex flex-col items-center text-center mb-8 sm:mb-12 [@media(max-height:500px)]:mb-4">
+            <div className="flex items-center gap-3 mb-6 [@media(max-height:500px)]:hidden">
               <Text type="body" color="primary" weight="semibold" className="text-xl text-text-primary tracking-tight">
                 Studio
               </Text>
@@ -214,15 +214,15 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
             <Text type="body" color="primary" weight="bold" className="text-4xl sm:text-5xl text-text-primary tracking-tight mb-3">
               De l'idée à l'export.
             </Text>
-            <Text type="supporting" color="secondary" className="text-xl text-text-secondary mb-8">
+            <Text type="supporting" color="secondary" className="text-xl text-text-secondary mb-4 sm:mb-8 [@media(max-height:500px)]:hidden">
               Dans ton navigateur.
             </Text>
-            <Text type="supporting" color="secondary" className="text-base text-text-muted max-w-md">
+            <Text type="supporting" color="secondary" className="text-base text-text-muted max-w-md [@media(max-height:500px)]:hidden">
               Choisis un format et lance-toi. Tu peux changer ça à tout moment.
             </Text>
           </div>
 
-          <div className={`grid ${STUDIO_FULL ? "grid-cols-3" : "grid-cols-2"} gap-4 mb-10`}>
+          <div className={`grid ${STUDIO_FULL ? "grid-cols-3" : "grid-cols-2"} gap-4 mb-10 [@media(max-height:500px)]:mb-4`}>
             {/* ZoneScene studio: 9:16 and 16:9 (owner, 2026-11-20); square stays full-build only. */}
             {FORMAT_OPTIONS.filter(
               (option) => STUDIO_FULL || option.id === "vertical" || option.id === "horizontal",
@@ -302,7 +302,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
                 variant="secondary"
                 icon={<Layers size={16} aria-hidden />}
                 onClick={() => setViewMode("templates")}
-                className="rounded-xl"
+                className="rounded-xl [@media(pointer:coarse)]:min-h-11"
               />
             )}
             <Button
@@ -310,19 +310,19 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
               variant="secondary"
               icon={<Clock size={16} aria-hidden />}
               onClick={() => setViewMode("recent")}
-              className="rounded-xl"
+              className="rounded-xl [@media(pointer:coarse)]:min-h-11"
             />
             <Button
               label="Ouvrir l'éditeur"
               variant="secondary"
               icon={<FolderOpen size={16} aria-hidden />}
               onClick={() => navigate("editor")}
-              className="rounded-xl"
+              className="rounded-xl [@media(pointer:coarse)]:min-h-11"
             />
           </div>
         </div>
 
-        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:absolute sm:bottom-6 sm:left-1/2 sm:mt-0 sm:-translate-x-1/2 sm:flex-nowrap sm:pb-0">
+        <div className="mt-10 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:absolute [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:bottom-6 [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:left-1/2 [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:mt-0 [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:-translate-x-1/2 [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:flex-nowrap [@media(min-width:640px)_and_(min-height:700px),(min-width:640px)_and_(pointer:fine)]:pb-0">
           <div className="flex items-center gap-2">
             <ToolcraftSwitchControl
               label="Ignorer au démarrage"
@@ -331,9 +331,9 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
             />
           </div>
 
-          <span className="text-text-muted/30 max-sm:hidden">·</span>
+          <span className="text-text-muted/30 max-sm:hidden [@media(pointer:coarse)]:hidden">·</span>
 
-          <Text type="supporting" color="secondary" className="text-xs text-text-muted/60 max-sm:hidden">
+          <Text type="supporting" color="secondary" className="text-xs text-text-muted/60 max-sm:hidden whitespace-nowrap [@media(pointer:coarse)]:hidden">
             Appuie sur{" "}
             <kbd className="px-1.5 py-0.5 bg-background-tertiary border border-border rounded text-text-muted font-mono text-[10px]">
               Échap
@@ -344,10 +344,10 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
           <span className="text-text-muted/30 max-sm:hidden">·</span>
 
           {/* GDPR: no media leaves the machine, but the legal pages stay one click away. */}
-          <a href="/mentions-legales" className="whitespace-nowrap text-xs text-text-muted/60 hover:text-text-primary">
+          <a href="/mentions-legales" className="whitespace-nowrap text-xs text-text-muted/60 hover:text-text-primary [@media(pointer:coarse)]:py-3.5">
             Mentions légales
           </a>
-          <a href="/confidentialite" className="whitespace-nowrap text-xs text-text-muted/60 hover:text-text-primary">
+          <a href="/confidentialite" className="whitespace-nowrap text-xs text-text-muted/60 hover:text-text-primary [@media(pointer:coarse)]:py-3.5">
             Confidentialité
           </a>
           {/* GPL: /studio/ffmpeg/ serves @ffmpeg/core 0.12.6 (GPL build); its source lives here. */}
@@ -356,7 +356,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ initialTab }) => {
             target="_blank"
             rel="noopener noreferrer"
             title="Ce studio utilise FFmpeg (licence GPL) — code source"
-            className="whitespace-nowrap text-xs text-text-muted/60 hover:text-text-primary"
+            className="whitespace-nowrap text-xs text-text-muted/60 hover:text-text-primary [@media(pointer:coarse)]:py-3.5"
           >
             Licences
           </a>

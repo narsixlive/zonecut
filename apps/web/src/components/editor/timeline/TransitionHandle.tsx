@@ -189,7 +189,7 @@ export const TransitionHandle: React.FC<TransitionHandleProps> = ({
         data-transition-id={transition?.id}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={openMenu}
-        className={`pointer-events-auto flex items-center justify-center rounded-[5px] shadow-sm transition-all ${
+        className={`transition-badge pointer-events-auto relative flex items-center justify-center rounded-[5px] shadow-sm transition-all ${
           isActive ? "ring-2 ring-accent" : ""
         }`}
         style={{

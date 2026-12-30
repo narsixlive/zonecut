@@ -101,6 +101,6 @@ export async function createKey(accepted: string): Promise<{ key: string; url: s
 
 export async function removeKey(): Promise<void> {
   const res = await fetch(url("key"), { method: "DELETE" });
-  if (!res.ok) throw new Error("Claude n'a pas pu être débranché. Recharge la page, puis réessaie.");
+  if (!res.ok) throw new Error("Ton IA n'a pas pu être débranchée. Recharge la page, puis réessaie.");
   close();
 }

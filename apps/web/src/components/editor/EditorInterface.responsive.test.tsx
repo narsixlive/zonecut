@@ -71,6 +71,28 @@ describe("compact editing workspace", () => {
     expect(title.value).toBe("My video");
   });
 
+  it("shows side panel, preview and timeline together on a tablet, settings on selection", () => {
+    resize(820);
+    const view = render(<EditorInterface />);
+    const panel = (name: string) => view.container.querySelector(`#editor-panel-${name}`);
+    expect(panel("timeline")).not.toHaveAttribute("hidden");
+    expect(panel("media")).not.toHaveAttribute("hidden");
+    expect(panel("inspector")).toHaveAttribute("hidden");
+    const select = (id: string) => act(() => useUIStore.setState({ selectedItems: [{ type: "clip", id }] }));
+    select("thumbnail"); // a library item: stays on « Médias »
+    expect(panel("inspector")).toHaveAttribute("hidden");
+    const { project } = useProjectStore.getState();
+    act(() => useProjectStore.setState({ project: { ...project, timeline: { ...project.timeline, tracks: [
+      { id: "t1", type: "video", clips: [{ id: "c1", trackId: "t1", startTime: 0, duration: 2 }] },
+    ] } } as unknown as typeof project }));
+    select("c1");
+    expect(panel("inspector")).not.toHaveAttribute("hidden");
+    fireEvent.click(view.getByRole("button", { name: "Médias" }));
+    expect(panel("media")).not.toHaveAttribute("hidden");
+    expect(panel("timeline")).not.toHaveAttribute("hidden");
+    act(() => useProjectStore.setState({ project }));
+  });
+
   it("preserves AI drafts after switching panels and returns to timeline when AI closes", async () => {
     const view = render(<EditorInterface />);
     fireEvent.click(view.getByRole("button", { name: "IA" }));

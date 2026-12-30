@@ -21,7 +21,11 @@
 /* Preview: player only, no « Lecteur » bar, no desktop transport (the phone transport replaces it). */
 .editor-phone [data-tour="preview"] > .border-b:first-child { display: none; }
 .editor-phone [data-tour="preview"] > .shrink-0.border-t { display: none; }
-.editor-phone [data-tour="preview"] > .flex-1 { padding: 0; }
+.editor-phone [data-tour="preview"] > .flex-1 { padding: 10px 0; }
+/* Small picture: four round corners and the move grip are enough, pinch-free (« Réglages » has the rest). */
+.editor-phone .clip-edge, .editor-phone .clip-lock { display: none; }
+.editor-phone .clip-corner { width: 14px; height: 14px; border-radius: 50%; }
+.editor-phone .clip-move { opacity: .75; }
 
 /* Top bar */
 .mobile-editor-topbar { height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 8px 0 4px; flex-shrink: 0; background: var(--bg-1); border-bottom: 1px solid var(--border); color: var(--fg); }
@@ -51,6 +55,11 @@
 .mobile-timeline-playhead { position: absolute; top: 0; bottom: 0; left: calc(50% - 1px); width: 2px; background: #fff; z-index: 50; pointer-events: none; box-shadow: 0 0 4px rgb(0 0 0 / .6); }
 .mobile-timeline-playhead > span { position: absolute; top: 0; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: #fff; }
 .mobile-timeline-hint { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 16px; border: 1px solid var(--border); background: var(--bg-2); font-size: 12px; color: var(--fg-muted); white-space: nowrap; pointer-events: none; max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
+
+/* Empty project: the one thing to do, in the middle of the timeline. */
+.mobile-first-video { position: absolute; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: var(--bg-1); color: var(--fg); font-size: 17px; font-weight: 700; }
+.mobile-first-video > span { width: 60px; height: 60px; display: grid; place-items: center; border-radius: 50%; background: var(--accent); color: #fff; font-size: 34px; font-weight: 400; line-height: 1; }
+.mobile-first-video:active { background: var(--bg-2); }
 
 /* ── Tool dock ──────────────────────────────────────────────────── */
 .mobile-tool-dock { flex-shrink: 0; border-top: 1px solid var(--border); background: var(--bg-1); color: var(--fg-2); }
@@ -82,6 +91,7 @@
 .mobile-sheet-heading > button { min-width: 44px; height: 44px; padding: 0 8px; color: var(--accent); font-size: 16px; font-weight: 600; }
 .mobile-sheet-scroll { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 0 16px 20px; }
 .mobile-sheet-scroll button { min-height: 44px; }
+.mobile-sheet-scroll button :is(span, div) { white-space: normal; }
 .mobile-sheet-primary { width: 100%; height: 50px; border-radius: 12px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 700; }
 .mobile-sheet-primary:disabled { opacity: .45; }
 .mobile-sheet-field { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
@@ -94,3 +104,20 @@
 
 /* The desktop caption panel inside the phone sheet: full width, readable. */
 .mobile-editor-sheet [data-radix-select-trigger], .mobile-editor-sheet select { min-height: 44px; }
+
+/* ── Phone held sideways (~340 px tall): every bar gives some height back ── */
+@media (max-height: 500px) {
+  .mobile-editor-topbar { height: 46px; }
+  .mobile-editor-tutorial { flex-direction: row; width: auto; padding: 0 10px; gap: 6px; }
+  .mobile-editor-export { height: 40px; }
+  .mobile-preview-transport { height: 48px; border-bottom: 0; }
+  .editor-phone .editor-stage { border-right: 1px solid var(--border); }
+  .mobile-tool-dock:not([hidden]) { display: flex; }
+  .mobile-tool-row { flex: 1; min-width: 0; height: 52px; }
+  .mobile-clip-heading { height: 40px; }
+  .mobile-tool-dock .mobile-clip-heading { height: 52px; }
+  .mobile-tool-dock .mobile-clip-heading > span, .mobile-tool-dock .mobile-clip-done { display: none; }
+  .mobile-first-video { flex-direction: row; }
+  .mobile-first-video > span { width: 44px; height: 44px; font-size: 26px; }
+  .mobile-editor-sheet { max-height: calc(100dvh - 12px); left: 50%; right: auto; width: min(100%, 560px); transform: translateX(-50%); }
+}

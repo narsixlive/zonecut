@@ -14,14 +14,15 @@ import { AudioMixer } from "../audio-mixer";
 import { KeyboardShortcutsOverlay } from "./KeyboardShortcutsOverlay";
 import { PanelErrorBoundary } from "../ErrorBoundary";
 import { SpotlightTour, MoGraphTour } from "./tour";
+import { getTimelineItemRanges } from "../../utils/timeline-item-actions";
 import { useProjectStore } from "../../stores/project-store";
 import { useUIStore } from "../../stores/ui-store";
 import { useKeyboardShortcuts } from "../../hooks/useKeyboardShortcuts";
 import { useEditorInitialization } from "../../hooks/useEditorInitialization";
-import { useCompactEditor } from "../../hooks/useCompactEditor";
+import { useCompactEditor, useShortScreen, useSplitEditor } from "../../hooks/useCompactEditor";
 import { usePhoneEditor } from "../../hooks/usePhoneEditor";
 import { MobilePreviewTransport } from "./mobile/MobilePreviewTransport";
-import { MobileEditorTools } from "./mobile/MobileEditorTools";
+import { MOBILE_ADD_INPUT_ID, MobileEditorTools } from "./mobile/MobileEditorTools";
 import { MobileCaptionSheet, captionSourceClipId } from "./mobile/MobileCaptionSheet";
 import "./editor-responsive.css";
 import "./mobile/mobile-editor.css";
@@ -97,8 +98,16 @@ export const EditorInterface: React.FC = () => {
   const compact = useCompactEditor();
   // Phone (portrait, touch, mobile browser): CapCut layout — preview, transport, timeline, tool dock.
   const phone = usePhoneEditor();
+  // Phone held sideways: preview on the left, timeline or panel on the right.
+  const short = useShortScreen();
+  const sideways = short && phone;
+  // Tablet: side panel + preview on top, the timeline always there under them.
+  const split = useSplitEditor() && !phone && !short;
   const [captionClipId, setCaptionClipId] = useState<string | null | undefined>(undefined);
   const [compactPanel, setCompactPanel] = useState<"timeline" | "media" | "inspector" | "chat">("timeline");
+  const [sidePanel, setSidePanel] = useState<"media" | "inspector" | "chat">("media");
+  const shows = (panel: "timeline" | "media" | "inspector" | "chat") =>
+    !compact || (split ? panel === "timeline" || panel === sidePanel : panel === compactPanel);
   const [hasOpenedChat, setHasOpenedChat] = useState(false);
   const { initialized, initializing, initError, initStatus, retry } =
     useEditorInitialization();
@@ -114,6 +123,7 @@ export const EditorInterface: React.FC = () => {
   const setPanelVisible = useUIStore((state) => state.setPanelVisible);
   const timelineMaximized = useUIStore((state) => state.timelineMaximized);
   const tracks = useProjectStore((state) => state.project.timeline.tracks);
+  const emptyProject = useProjectStore((state) => getTimelineItemRanges(state.project).length === 0);
   const updateClipKeyframes = useProjectStore((state) => state.updateClipKeyframes);
 
   const [selectedKeyframeIds, setSelectedKeyframeIds] = React.useState<string[]>([]);
@@ -215,15 +225,28 @@ export const EditorInterface: React.FC = () => {
   useEffect(() => {
     if (chatVisible) {
       setHasOpenedChat(true);
-      if (compact) setCompactPanel("chat");
+      if (compact) { setCompactPanel("chat"); setSidePanel("chat"); }
     }
   }, [chatVisible, compact]);
   // Stable: the tour calls it from an effect, a new function per render would loop.
   const openCompactPanel = useCallback((panel: typeof compactPanel) => {
     setCompactPanel(panel);
+    if (panel !== "timeline") setSidePanel(panel);
     setPanelVisible("agentChat", panel === "chat");
     if (panel === "chat") setHasOpenedChat(true);
   }, [setPanelVisible]);
+  // Tablet: touching a clip or a text brings its settings beside the preview. On a new selection
+  // only: a resize must not take the user's tab. (A media thumbnail is « selected » too, but it is
+  // not on the timeline.)
+  const seenSelection = useRef(selectedItems);
+  useEffect(() => {
+    if (seenSelection.current === selectedItems) return;
+    seenSelection.current = selectedItems;
+    const id = selectedItems[0]?.id;
+    if (split && id && getTimelineItemRanges(useProjectStore.getState().project).some((item) => item.id === id)) {
+      openCompactPanel("inspector");
+    }
+  }, [split, selectedItems, openCompactPanel]);
 
   const mediaRef = useRef(mediaWidth);
   const inspectorRef = useRef(inspectorWidth);
@@ -354,12 +377,25 @@ export const EditorInterface: React.FC = () => {
   const effectiveTimelineVh = timelineMaximized
     ? COMPACT_TIMELINE_VH
     : timelineVh;
-  const gridStyle: React.CSSProperties = phone
+  const phoneArea = compactPanel === "chat" ? "timeline" : compactPanel;
+  const gridStyle: React.CSSProperties = sideways
+    ? {
+        gridTemplateColumns: "minmax(0, 36%) minmax(0, 1fr)",
+        gridTemplateRows: "minmax(0, 1fr) 48px",
+        gridTemplateAreas: `'stage ${phoneArea}' 'transport ${phoneArea}'`,
+      }
+    : phone
     ? {
         gridTemplateColumns: "minmax(0, 1fr)",
-        // Landscape phone (~390 px tall): the stage gives way so the timeline keeps ~110 px.
-        gridTemplateRows: "minmax(90px, min(38%, calc(100% - 52px - 110px))) 52px minmax(0, 1fr)",
-        gridTemplateAreas: `'stage' 'transport' '${compactPanel === "chat" ? "timeline" : compactPanel}'`,
+        // The tool dock leaves with the timeline: a panel gets its room.
+        gridTemplateRows: `minmax(90px, ${compactPanel === "timeline" ? "44%" : "34%"}) 52px minmax(0, 1fr)`,
+        gridTemplateAreas: `'stage' 'transport' '${phoneArea}'`,
+      }
+    : split
+    ? {
+        gridTemplateColumns: "minmax(280px, 40%) minmax(0, 1fr)",
+        gridTemplateRows: "48px minmax(0, 1fr) minmax(200px, 38%)",
+        gridTemplateAreas: `'tabs stage' '${sidePanel} stage' 'timeline timeline'`,
       }
     : compact
     ? { gridTemplateColumns: "minmax(0, 1fr)", gridTemplateRows: "minmax(220px, 48%) minmax(0, 1fr)", gridTemplateAreas: `'stage' '${compactPanel}'` }
@@ -377,10 +413,24 @@ export const EditorInterface: React.FC = () => {
           "'media mh stage ih inspector' 'th th th th th' 'timeline timeline timeline timeline timeline'",
       };
 
+  const workspaceTabs = (
+    <nav aria-label="Espace de travail" className="editor-workspace-tabs" style={split ? { gridArea: "tabs" } : undefined}>
+      {([
+        ...(split ? [] : [["timeline", "Timeline"]] as const), ["media", "Médias"], ["inspector", "Réglages"],
+        ...(STUDIO_AI_CHAT_ENABLED ? [["chat", "IA"]] as const : []),
+      ] as const).map(([panel, label]) => (
+        <button key={panel} type="button" aria-controls={`editor-panel-${panel}`} aria-pressed={shows(panel)}
+          onClick={() => openCompactPanel(panel)} className={shows(panel) ? "text-accent bg-accent/10" : "text-fg-muted"}>
+          {label}
+        </button>
+      ))}
+    </nav>
+  );
+
   return (
     <div
       ref={rootRef}
-      className={`editor-shell w-full h-full bg-bg text-fg overflow-hidden font-sans select-none relative z-20 flex flex-col ${compact ? "editor-compact" : ""} ${phone ? "editor-phone" : ""}`}
+      className={`editor-shell w-full h-full bg-bg text-fg overflow-hidden font-sans select-none relative z-20 flex flex-col ${compact ? "editor-compact" : ""} ${phone ? "editor-phone" : ""} ${split ? "editor-split" : ""}`}
     >
       <Toolbar />
       {phone && compactPanel !== "timeline" && (
@@ -392,14 +442,15 @@ export const EditorInterface: React.FC = () => {
       )}
 
       <div className="editor-body flex-1 min-h-0 flex">
-        <div className="editor-rail" hidden={phone || (compact && compactPanel !== "media")}><EditorActionRail /></div>
+        <div className="editor-rail" hidden={phone || (!split && !shows("media"))}><EditorActionRail /></div>
         <div
           className={`editor-workspace flex-1 min-w-0 min-h-0 grid gap-0 bg-bg p-2.5 ${chatVisible && !compact ? "ai-workspace-grid" : ""}`}
           style={gridStyle}
         >
+        {split && workspaceTabs}
         <div
           id="editor-panel-media"
-          hidden={compact && compactPanel !== "media"}
+          hidden={!shows("media")}
           className="editor-panel bg-bg-1 min-w-0 min-h-0 overflow-hidden rounded-xl border border-border shadow-sm"
           style={{ gridArea: "media" }}
         >
@@ -445,7 +496,7 @@ export const EditorInterface: React.FC = () => {
 
         <div
           id="editor-panel-inspector"
-          hidden={compact && compactPanel !== "inspector"}
+          hidden={!shows("inspector")}
           className="editor-panel bg-bg-1 min-w-0 min-h-0 overflow-hidden rounded-xl border border-border shadow-sm"
           style={{ gridArea: "inspector" }}
         >
@@ -473,7 +524,7 @@ export const EditorInterface: React.FC = () => {
 
             <div
               id="editor-panel-chat"
-              hidden={!chatVisible || (compact && compactPanel !== "chat")}
+              hidden={!chatVisible || !shows("chat")}
               className="editor-panel bg-bg-1 min-w-0 min-h-0 overflow-hidden rounded-xl border border-border shadow-sm"
               style={{ gridArea: "chat" }}
             >
@@ -486,7 +537,7 @@ export const EditorInterface: React.FC = () => {
                   }
                 >
                   <ChatPanel
-                    onClose={() => { setPanelVisible("agentChat", false); if (compact) setCompactPanel("timeline"); }}
+                    onClose={() => { setPanelVisible("agentChat", false); if (compact) { setCompactPanel("timeline"); setSidePanel("media"); } }}
                   />
                 </React.Suspense>
               </PanelErrorBoundary>
@@ -505,8 +556,8 @@ export const EditorInterface: React.FC = () => {
 
         <div
           id="editor-panel-timeline"
-          hidden={compact && compactPanel !== "timeline"}
-          className="editor-panel bg-tl-bg min-w-0 min-h-0 overflow-hidden flex flex-col rounded-xl border border-border shadow-sm"
+          hidden={!shows("timeline")}
+          className="editor-panel bg-tl-bg relative min-w-0 min-h-0 overflow-hidden flex flex-col rounded-xl border border-border shadow-sm"
           style={{ gridArea: "timeline" }}
         >
           {panels.audioMixer?.visible && (
@@ -520,9 +571,16 @@ export const EditorInterface: React.FC = () => {
             </div>
           )}
 
-          {compact && !phone && selectedItems.length > 0 && (
+          {compact && !phone && !split && selectedItems.length > 0 && (
             <button type="button" onClick={() => openCompactPanel("inspector")} className="shrink-0 text-xs text-accent bg-accent/10">
               Régler le clip sélectionné · coupe, sous-titres, son et effets
+            </button>
+          )}
+          {/* Opens the tool dock's own file input: one import path. */}
+          {phone && emptyProject && (
+            <button type="button" className="mobile-first-video" onClick={() => document.getElementById(MOBILE_ADD_INPUT_ID)?.click()}>
+              <span aria-hidden>+</span>
+              Ajoute ta vidéo
             </button>
           )}
           <div className="flex-1 min-h-0 flex">
@@ -556,24 +614,12 @@ export const EditorInterface: React.FC = () => {
 
       {phone && (
         <>
-          <MobileEditorTools onPanel={openCompactPanel} onCaptions={() => setCaptionClipId(captionSourceClipId())} />
+          <MobileEditorTools hidden={compactPanel !== "timeline"} onPanel={openCompactPanel} onCaptions={() => setCaptionClipId(captionSourceClipId())} />
           <MobileCaptionSheet open={captionClipId !== undefined} clipId={captionClipId ?? null}
             onOpenChange={(open) => { if (!open) setCaptionClipId(undefined); }} />
         </>
       )}
-      {compact && !phone && (
-        <nav aria-label="Espace de travail" className="editor-workspace-tabs">
-          {([
-            ["timeline", "Timeline"], ["media", "Médias"], ["inspector", "Réglages"],
-            ...(STUDIO_AI_CHAT_ENABLED ? [["chat", "IA"]] as const : []),
-          ] as const).map(([panel, label]) => (
-            <button key={panel} type="button" aria-controls={`editor-panel-${panel}`} aria-pressed={compactPanel === panel}
-              onClick={() => openCompactPanel(panel)} className={compactPanel === panel ? "text-accent bg-accent/10" : "text-fg-muted"}>
-              {label}
-            </button>
-          ))}
-        </nav>
-      )}
+      {compact && !phone && !split && workspaceTabs}
 
       <KeyboardShortcutsOverlay
         isOpen={showShortcutsOverlay}
